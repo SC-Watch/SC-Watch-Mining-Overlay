@@ -238,6 +238,61 @@ impl Source for X11Source {
         self.image(self.root, x, y, w, h).map(Some)
     }
 
+    /// Only the part asked for, from the X server: the mining overlay reads
+    /// a small band several times a second, and a whole window's image is
+    /// 15 MB at 2560x1440. The same window or monitor as [`Source::grab`];
+    /// None when the part is not inside it.
+    fn grab_region(
+        &mut self,
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+    ) -> Result<Option<Image<u8>>, CaptureError> {
+        let fits = |pw: u16, ph: u16| {
+            w > 0 && h > 0 && x + w <= usize::from(pw) && y + h <= usize::from(ph)
+        };
+        let (Ok(px), Ok(py), Ok(pw), Ok(ph)) = (
+            i16::try_from(x),
+            i16::try_from(y),
+            u16::try_from(w),
+            u16::try_from(h),
+        ) else {
+            return Ok(None);
+        };
+        if self.window.is_none() && self.looked.is_none_or(|t| t.elapsed() >= LOOK_EVERY) {
+            self.window = self.find_window();
+            self.looked = Some(Instant::now());
+        }
+        if let Some(win) = self.window {
+            let geometry = self
+                .conn
+                .get_geometry(win)
+                .map_err(|e| sys("GetGeometry", e))
+                .and_then(|c| c.reply().map_err(|e| sys("GetGeometry", e)));
+            match geometry {
+                Ok(g) if !fits(g.width, g.height) => return Ok(None),
+                Ok(_) => match self.image(win, px, py, pw, ph) {
+                    Ok(img) => {
+                        self.from = format!("the {} window", self.hints.first().map_or("", |h| h));
+                        return Ok(Some(img));
+                    }
+                    Err(_) => self.window = None,
+                },
+                // closed, or not viewable: look again, and use the screen
+                Err(_) => self.window = None,
+            }
+        }
+        let Some(&(mx, my, mw, mh)) = self.monitors().get(self.monitor.saturating_sub(1)) else {
+            return Ok(None);
+        };
+        if !fits(mw, mh) {
+            return Ok(None);
+        }
+        self.from = format!("monitor {}", self.monitor);
+        self.image(self.root, mx + px, my + py, pw, ph).map(Some)
+    }
+
     fn describe(&self) -> String {
         format!(
             "X11: the {} window when it is open, else monitor {}",

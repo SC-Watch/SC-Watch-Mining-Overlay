@@ -1079,6 +1079,89 @@ fn colours(g: &Group, p: &Prepared, width: i32) -> (Bgr, Bgr) {
     (text, Bgr::new(median(0), median(1), median(2)))
 }
 
+/// The correlation of every position with the centred template: each
+/// position's terms added in template (row, column) order, in double. A row
+/// of positions at a time - its sums stay in cache - and the inner loop runs
+/// along that row, which vectorises; with AVX2 where the processor has it,
+/// four positions at once. The additions per position are the same either
+/// way (no fused multiply-add), so the sums are the same to the bit.
+/// (sc-watch-tool sums template pixel by template pixel over every
+/// position: the same sums, about three times slower.)
+fn correlate(
+    img: &[f32],
+    iw: usize,
+    tc: &[f64],
+    tw: usize,
+    th: usize,
+    rw: usize,
+    rh: usize,
+) -> Vec<f64> {
+    #[cfg(target_arch = "x86_64")]
+    if std::arch::is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 is present.
+        return unsafe { correlate_avx2(img, iw, tc, tw, th, rw, rh) };
+    }
+    correlate_rows(img, iw, tc, tw, th, rw, rh)
+}
+
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2")]
+unsafe fn correlate_avx2(
+    img: &[f32],
+    iw: usize,
+    tc: &[f64],
+    tw: usize,
+    th: usize,
+    rw: usize,
+    rh: usize,
+) -> Vec<f64> {
+    correlate_rows(img, iw, tc, tw, th, rw, rh)
+}
+
+#[inline(always)]
+fn correlate_rows(
+    img: &[f32],
+    iw: usize,
+    tc: &[f64],
+    tw: usize,
+    th: usize,
+    rw: usize,
+    rh: usize,
+) -> Vec<f64> {
+    // Each pixel in double once (exact), not once per template pixel.
+    let img: Vec<f64> = img.iter().map(|&v| v as f64).collect();
+    let mut nums = vec![0f64; rw * rh];
+    for (y, row) in nums.chunks_exact_mut(rw).enumerate() {
+        for ty in 0..th {
+            let line = &img[(y + ty) * iw..(y + ty) * iw + iw];
+            let taps = &tc[ty * tw..(ty + 1) * tw];
+            // Four template pixels a pass, still added one after another:
+            // each sum sees its terms in the same order.
+            let mut tx = 0;
+            while tx + 4 <= tw {
+                let (t0, t1, t2, t3) = (taps[tx], taps[tx + 1], taps[tx + 2], taps[tx + 3]);
+                let (l0, l1) = (&line[tx..tx + rw], &line[tx + 1..tx + 1 + rw]);
+                let (l2, l3) = (&line[tx + 2..tx + 2 + rw], &line[tx + 3..tx + 3 + rw]);
+                for (x, n) in row.iter_mut().enumerate() {
+                    let mut a = *n;
+                    a += l0[x] * t0;
+                    a += l1[x] * t1;
+                    a += l2[x] * t2;
+                    a += l3[x] * t3;
+                    *n = a;
+                }
+                tx += 4;
+            }
+            for (k, &t) in taps.iter().enumerate().skip(tx) {
+                for (n, &v) in row.iter_mut().zip(&line[k..k + rw]) {
+                    *n += v * t;
+                }
+            }
+        }
+    }
+    nums
+}
+
 /// TM_CCOEFF_NORMED over every position, summed directly in double, with
 /// OpenCV's normalisation rules; its maximum and where (the first in raster
 /// order, as `minMaxLoc`). None when the template does not fit.
@@ -1117,21 +1200,7 @@ fn match_ccoeff_normed_max(img: &Image<f32>, templ: &Image<f32>) -> Option<(f64,
         t[(y + th) * s + x + tw] - t[y * s + x + tw] - t[(y + th) * s + x] + t[y * s + x]
     };
     let tc: Vec<f64> = templ.data.iter().map(|&v| v as f64 - t_mean).collect();
-    // The correlation of every position at once, template pixel by template
-    // pixel: each position still adds its terms in (row, column) order, and
-    // the inner loop runs along a row of positions, which vectorises.
-    let mut nums = vec![0f64; rw * rh];
-    for ty in 0..th {
-        for tx in 0..tw {
-            let t = tc[ty * tw + tx];
-            for y in 0..rh {
-                let src = &img.data[(y + ty) * iw + tx..(y + ty) * iw + tx + rw];
-                for (n, &v) in nums[y * rw..(y + 1) * rw].iter_mut().zip(src) {
-                    *n += v as f64 * t;
-                }
-            }
-        }
-    }
+    let nums = correlate(&img.data, iw, &tc, tw, th, rw, rh);
     let mut best: Option<(f64, (i32, i32))> = None;
     for y in 0..rh {
         for x in 0..rw {
@@ -1158,4 +1227,73 @@ fn match_ccoeff_normed_max(img: &Image<f32>, templ: &Image<f32>) -> Option<(f64,
         }
     }
     best
+}
+
+#[cfg(test)]
+mod correlate_tests {
+    use super::*;
+
+    /// sc-watch-tool's order: template pixel by template pixel over every
+    /// position.
+    fn by_template_pixel(
+        img: &[f32],
+        iw: usize,
+        tc: &[f64],
+        tw: usize,
+        th: usize,
+        rw: usize,
+        rh: usize,
+    ) -> Vec<f64> {
+        let mut nums = vec![0f64; rw * rh];
+        for ty in 0..th {
+            for tx in 0..tw {
+                let t = tc[ty * tw + tx];
+                for y in 0..rh {
+                    let src = &img[(y + ty) * iw + tx..(y + ty) * iw + tx + rw];
+                    for (n, &v) in nums[y * rw..(y + 1) * rw].iter_mut().zip(src) {
+                        *n += v as f64 * t;
+                    }
+                }
+            }
+        }
+        nums
+    }
+
+    #[test]
+    fn the_sums_are_the_same_to_the_bit() {
+        let mut s = 0x2545_f491u32;
+        let mut rnd = || {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            s
+        };
+        for (iw, ih, tw, th) in [
+            (204, 180, 26, 26),
+            (153, 135, 13, 13),
+            (40, 30, 7, 19),
+            (9, 9, 9, 9),
+        ] {
+            let img: Vec<f32> = (0..iw * ih).map(|_| (rnd() % 256) as f32).collect();
+            let tc: Vec<f64> = (0..tw * th)
+                .map(|_| (rnd() % 2001) as f64 / 7.0 - 140.0)
+                .collect();
+            let (rw, rh) = (iw - tw + 1, ih - th + 1);
+            let want = by_template_pixel(&img, iw, &tc, tw, th, rw, rh);
+            let got = correlate(&img, iw, &tc, tw, th, rw, rh);
+            let plain = correlate_rows(&img, iw, &tc, tw, th, rw, rh);
+            assert!(
+                want.iter()
+                    .zip(&got)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{iw}x{ih}"
+            );
+            assert!(
+                want.iter()
+                    .zip(&plain)
+                    .all(|(a, b)| a.to_bits() == b.to_bits()),
+                "{iw}x{ih}"
+            );
+        }
+    }
 }
