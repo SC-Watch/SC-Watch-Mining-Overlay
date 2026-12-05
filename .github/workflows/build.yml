@@ -3,7 +3,9 @@
 #
 #   git tag v0.1.0 && git push origin v0.1.0
 #
-# also publishes both as a draft release.
+# also publishes both as a release, once both builds are done; the tag must
+# match the version in Cargo.toml. The release's text is
+# packaging/RELEASE.md.
 name: build
 
 on:
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write        # the draft release on a tag
+  contents: write        # the release on a tag
 
 jobs:
   build:
@@ -49,9 +51,32 @@ jobs:
           path: dist/*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
           retention-days: 30
           if-no-files-found: error
-      - name: Draft release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
+
+  # One release with both downloads, made once both builds are done (two
+  # jobs each making it could race into two releases).
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag matches the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "tag=$GITHUB_REF_NAME  version=$version"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v7
         with:
-          draft: true
-          files: dist/*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: sc-mining-overlay ${{ github.ref_name }}
+          body_path: packaging/RELEASE.md
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+          fail_on_unmatched_files: true

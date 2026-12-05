@@ -1,5 +1,6 @@
-sc-mining-overlay (commit @COMMIT@)
-===================================
+sc-mining-overlay
+=================
+(@COMMIT@)
 
 IRIS's mining overlay on its own. Scan a rock in Star Citizen and a label
 just under the scanner's signal - the number above the compass - says what
