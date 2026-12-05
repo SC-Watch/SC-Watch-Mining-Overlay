@@ -1,0 +1,9 @@
+# Deterministic line endings: LF everywhere, so a Windows checkout does not
+# show every file changed. LICENSE stays byte-identical to the FSF's text.
+* text=auto eol=lf
+
+# Byte-exact, never touched.
+LICENSE            -text
+*.bin              binary
+*.png              binary
+*.ico              binary

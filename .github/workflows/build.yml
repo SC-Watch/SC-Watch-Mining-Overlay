@@ -1,0 +1,82 @@
+# Format, lint and test on Windows and Linux, then build the download for
+# each: a folder to unzip and run, kept on the run's page for 30 days.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# also publishes both as a release, once both builds are done; the tag must
+# match the version in Cargo.toml. The release's text is
+# packaging/RELEASE.md.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write        # the release on a tag
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --locked -p sc-mining-overlay
+          cargo install cargo-about --locked --features cli
+          cargo about generate --workspace about.hbs -o dist-licenses.html
+          bash packaging/package.sh
+          cd dist/sc-mining-overlay
+          if [ -f sc-mining-overlay.exe ]; then ./sc-mining-overlay.exe --version; else ./sc-mining-overlay --version; fi
+          test -f licenses/third-party.html
+          grep -q 'github.com/Niteb1rd/IRIS' licenses/third-party.html
+          echo "::notice title=${{ runner.os }} build::$(du -sh . | cut -f1)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sc-mining-overlay-${{ runner.os == 'Windows' && 'windows' || 'linux' }}-x86_64
+          path: dist/*.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+          retention-days: 30
+          if-no-files-found: error
+
+  # One release with both downloads, made once both builds are done (two
+  # jobs each making it could race into two releases).
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag matches the version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "tag=$GITHUB_REF_NAME  version=$version"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: sc-mining-overlay ${{ github.ref_name }}
+          body_path: packaging/RELEASE.md
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+          fail_on_unmatched_files: true

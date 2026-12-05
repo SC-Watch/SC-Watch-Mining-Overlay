@@ -1,0 +1,16 @@
+[package]
+name = "scw-vision"
+description = "The mining overlay's image work: OpenCV-exact image functions and IRIS's mining signal reader"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }
+# Only for the real-frame check (tests/mining_frames.rs): reading the frames.
+png = "0.17"
