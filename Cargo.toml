@@ -1,0 +1,27 @@
+# sc-mining-overlay: IRIS's mining overlay on its own - the mining part of
+# sc-watch's Rust port (SC-Watch/sc-watch-tool, branch rust-port), as small
+# as it can be. crates/scw-* are trimmed copies of that port's crates, kept
+# file for file so a fix there can be carried here by diffing; the program
+# itself is crates/sc-mining-overlay.
+
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/SC-Watch/sc-watch-mining-overlay"
+publish = false
+
+# Small and quick: one unit, link-time optimised, symbols stripped.
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1
+
+# The mining reader's tests run it on real frames, slow unoptimised.
+[profile.test]
+opt-level = 2
