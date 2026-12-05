@@ -1,0 +1,19 @@
+[package]
+name = "sc-mining-overlay"
+description = "IRIS's mining overlay on its own: what a scanned rock is, drawn under the scanner's signal in Star Citizen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sc-mining-overlay"
+path = "src/main.rs"
+
+[dependencies]
+scw-capture = { path = "../scw-capture" }
+scw-input = { path = "../scw-input" }
+scw-overlay = { path = "../scw-overlay" }
+scw-vision = { path = "../scw-vision" }
