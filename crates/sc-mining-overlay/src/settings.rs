@@ -13,8 +13,25 @@ pub struct Settings {
     /// Seconds a label stays after the game drops its signal number (0 takes
     /// it down at once, as IRIS does).
     pub hold: f64,
-    /// The label's letters as a share of the signal's digit height, in %.
+    /// The label's letters as a share of the signal's digit height, in %
+    /// (IRIS's mining_label_zoom_percent).
     pub size: f64,
+    /// Locked reads a second (IRIS reads every frame the game draws); 0
+    /// for every new frame.
+    pub rate: f64,
+    /// IRIS's mining tracking boundary: where the signal is looked for
+    /// while nothing is locked, in pixels of a 1440-line screen - from
+    /// `boundary_top` to `boundary_bottom` down, `boundary_width` wide about
+    /// the middle.
+    pub boundary_top: i32,
+    pub boundary_bottom: i32,
+    pub boundary_width: i32,
+    /// The game's vertical field of view: `auto` (read from the game's
+    /// attributes.xml) or degrees.
+    pub fov: String,
+    /// The game's folder (StarCitizen/LIVE), for its attributes.xml; empty
+    /// to find it.
+    pub game_folder: String,
     /// The monitor the game is on, from 1 (Windows; Linux on X11).
     pub monitor: usize,
     /// Windows: read the HDR picture when Windows HDR is on (`auto`), or
@@ -28,6 +45,12 @@ impl Default for Settings {
             key: String::new(),
             hold: 10.0,
             size: 150.0,
+            rate: 60.0,
+            boundary_top: 400,
+            boundary_bottom: 600,
+            boundary_width: 300,
+            fov: "auto".into(),
+            game_folder: String::new(),
             monitor: 1,
             hdr: "auto".into(),
         }
@@ -37,8 +60,8 @@ impl Default for Settings {
 /// The file as first written: every setting, with what it does.
 pub const TEMPLATE: &str = "\
 # sc-mining-overlay's settings. Edit, save, and start it again.
-# A command-line option (--key, --hold, --size, --monitor, --hdr) overrides
-# its line here for that run.
+# A command-line option (--key, --hold, --size, --rate, --fov, --monitor,
+# --hdr) overrides its line here for that run.
 
 # The key that pauses the overlay and carries it on: a key (f8), a
 # combination (rctrl+f8) or a joystick button (joy0.b12). Empty: none - it
@@ -50,8 +73,31 @@ key =
 # the number, as IRIS does.
 hold = 10
 
-# The label's letters, as a share of the signal's own digit height (50-400 %).
+# The label's letters, as a share of the signal's own digit height
+# (100-200 %, as IRIS's label zoom).
 size = 150
+
+# How many times a second a locked signal is read and its label moved with
+# it (12-240); 0 for every frame the game draws, as IRIS does.
+rate = 60
+
+# Where the signal is looked for while nothing is locked (IRIS's mining
+# tracking boundary): from boundary_top to boundary_bottom pixels down,
+# boundary_width pixels wide about the screen's middle - in pixels of a
+# 1440-line screen, scaled to yours.
+boundary_top = 400
+boundary_bottom = 600
+boundary_width = 300
+
+# The game's vertical field of view, which tilts the label as the game
+# tilts its HUD: 'auto' reads it from the game's attributes.xml (as IRIS
+# does), or give it in degrees (20-150).
+fov = auto
+
+# The game's folder (the one with Bin64 and user in it, e.g.
+# C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE), when it is
+# not found from the running game. Empty: found.
+game_folder =
 
 # The monitor the game is on: 1 for the first (Windows; Linux on X11 - on a
 # Wayland desktop you choose the screen when it asks).
@@ -95,7 +141,21 @@ impl Settings {
         match name {
             "key" => self.key = value.to_string(),
             "hold" => self.hold = number(0.0, 60.0)?,
-            "size" => self.size = number(50.0, 400.0)?,
+            "size" => self.size = number(100.0, 200.0)?,
+            "rate" => {
+                let v = number(0.0, 240.0)?;
+                self.rate = if v > 0.0 { v.max(12.0) } else { 0.0 };
+            }
+            "boundary_top" => self.boundary_top = number(0.0, 1440.0)? as i32,
+            "boundary_bottom" => self.boundary_bottom = number(0.0, 1440.0)? as i32,
+            "boundary_width" => self.boundary_width = number(100.0, 10000.0)? as i32,
+            "fov" => {
+                if !value.eq_ignore_ascii_case("auto") {
+                    number(20.0, 150.0)?;
+                }
+                self.fov = value.to_ascii_lowercase();
+            }
+            "game_folder" => self.game_folder = value.to_string(),
             "monitor" => match value.parse::<usize>() {
                 Ok(v) if v >= 1 => self.monitor = v,
                 _ => return Err(format!("monitor: {value:?} is not 1 or more")),
@@ -141,14 +201,18 @@ mod tests {
     fn values_are_read_and_checked() {
         let (s, problems) = Settings::parse(
             "key = rctrl+f8\nhold = 2.5\nsize = 900\nmonitor = 2\nhdr = off\n\
-             # a comment\nbogus = 1\nmonitor = 0\nhold = soon\njust words\n",
+             # a comment\nbogus = 1\nmonitor = 0\nhold = soon\njust words\n\
+             rate = 5\nfov = 95\nfov = wide\nboundary_width = 20\n",
         );
         assert_eq!(s.key, "rctrl+f8");
         assert_eq!(s.hold, 2.5);
-        assert_eq!(s.size, 400.0, "clamped");
+        assert_eq!(s.size, 200.0, "clamped");
+        assert_eq!(s.rate, 12.0, "at least 12 a second, or 0");
+        assert_eq!(s.fov, "95", "a bad later line keeps the earlier value");
+        assert_eq!(s.boundary_width, 100);
         assert_eq!(s.monitor, 2, "a bad later line keeps the earlier value");
         assert_eq!(s.hdr, "off");
-        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert_eq!(problems.len(), 5, "{problems:?}");
         assert!(problems[0].starts_with("line 7: no setting"));
     }
 }
