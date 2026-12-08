@@ -1,12 +1,15 @@
-//! sc-mining-overlay: IRIS's mining overlay on its own. Reads the mining
-//! scanner's signal - the number above the compass - in a small band of the
-//! screen, and draws what the rock is just under it ("Quantainium 2x") in a
-//! click-through window over the game. Nothing else runs: no name reading,
-//! no lookups, no page.
+//! sc-mining-overlay: IRIS's mining overlay on its own. Finds the mining
+//! scanner's signal box in the HUD, follows it as the head turns, reads its
+//! number, and draws what the rock is just under it ("Quantainium 2x"),
+//! tilted as the HUD is, in a click-through window over the game. Nothing
+//! else runs: no name reading, no lookups, no page.
 //!
-//! The mining reader is IRIS's (github.com/Niteb1rd/IRIS, GPL-3.0), ported
-//! from its C# in sc-watch's Rust port and unchanged from IRIS 2.1 to 2.2.
+//! The mining reader is IRIS 2.3's (github.com/Niteb1rd/IRIS, GPL-3.0): its
+//! two networks (finder-MF1 and reader-MB3-mining), its tracking and its
+//! label placement, ported from its C# in sc-watch's Rust port and held to
+//! it by the tests in crates/scw-vision.
 
+mod gamefov;
 mod run;
 mod settings;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -15,10 +18,12 @@ mod terminal;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use gamefov::GameFov;
 use run::{ConsoleView, MiningRun, MiningView, window_view};
 use scw_capture::{HdrCapture, Source};
 use scw_input::{Binding, InputState};
-use scw_vision::mining::tracker::MiningEvent;
+use scw_vision::signal::MiningBoundary;
+use scw_vision::signal::tracker::MiningEvent;
 use settings::Settings;
 
 const USAGE: &str = "\
@@ -30,6 +35,9 @@ usage: sc-mining-overlay [options]
                   joy0.b12; 'off' for none
   --hold S        seconds a label stays after the game drops its number
   --size P        the label's letters, % of the signal's digit height
+  --rate N        locked reads a second; 0 for every frame
+  --fov D|auto    the game's vertical field of view in degrees, or read it
+                  from the game's attributes.xml
   --monitor N     the monitor the game is on, from 1
   --hdr auto|off  Windows: read the HDR picture when Windows HDR is on
   --data DIR      where settings.txt and mining.txt are (default: data\\
@@ -69,7 +77,7 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
                 println!("sc-mining-overlay {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
-            "--key" | "--hold" | "--size" | "--monitor" | "--hdr" => {
+            "--key" | "--hold" | "--size" | "--rate" | "--fov" | "--monitor" | "--hdr" => {
                 let v = value()?;
                 o.set.push((a[2..].to_string(), v));
             }
@@ -230,6 +238,13 @@ fn run(args: &[String]) -> i32 {
         None => None,
     };
 
+    let models = match run::models() {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("! {e}");
+            return 1;
+        }
+    };
     let view: Box<dyn MiningView> = if o.console {
         Box::new(ConsoleView)
     } else {
@@ -241,9 +256,31 @@ fn run(args: &[String]) -> i32 {
             }
         }
     };
-    let mut m = MiningRun::new(view, data.join("mining.txt"));
+    let mut m = MiningRun::new(view, &models, data.join("mining.txt"));
     m.hold_ms = s.hold * 1000.0;
+    m.track_hz = s.rate;
+    m.set_boundary(MiningBoundary {
+        top_px: s.boundary_top,
+        bottom_px: s.boundary_bottom,
+        width_px: s.boundary_width,
+    });
+    let mut fov = GameFov::new(&s.fov, &s.game_folder);
+    let b = m.tracker.boundary.unwrap_or_default();
     println!("  labels: {}", m.describe());
+    println!(
+        "  reading: IRIS 2.3's networks ({}); looks {}-{} px down, {} px wide (at 1440 lines); \
+         locked: {}",
+        scw_vision::pixel::arithmetic(),
+        b.top_px,
+        b.bottom_px,
+        b.width_px,
+        if s.rate > 0.0 {
+            format!("{:.0} reads a second", s.rate)
+        } else {
+            "every frame".into()
+        }
+    );
+    println!("  field of view: {}", fov.describe());
     println!(
         "  {}; labels stay {:.0} s after the signal goes",
         match &binding {
@@ -282,8 +319,11 @@ fn run(args: &[String]) -> i32 {
             println!("  mining {}", m.status());
         }
         let t = now();
+        if let Some(msg) = fov.poll(t) {
+            println!("  {msg}");
+        }
+        m.tracker.game_fov_degrees = fov.degrees.unwrap_or(f64::NAN);
         if m.due(t) {
-            m.schedule(t);
             if let Some(msg) = m.reload_table(t) {
                 println!("  {msg}");
             }
@@ -293,7 +333,7 @@ fn run(args: &[String]) -> i32 {
             let got = match size {
                 Some((w, h)) => {
                     m.size = Some((w, h));
-                    let r = m.wanted(w, h);
+                    let r = m.wanted(w, h, t * 1000.0);
                     if r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 {
                         None
                     } else {
@@ -310,31 +350,38 @@ fn run(args: &[String]) -> i32 {
                 None => checked(src.grab()).and_then(|f| {
                     let (w, h) = (f.width as i32, f.height as i32);
                     m.size = Some((w, h));
-                    let r = m.wanted(w, h);
+                    let r = m.wanted(w, h, t * 1000.0);
                     scw_capture::crop(&f, r.x as usize, r.y as usize, r.w as usize, r.h as usize)
                         .map(|c| (c, r, w, h))
                 }),
             };
-            if let Some((crop, region, w, h)) = got {
-                let (event, label) = m.feed(&crop, region, w, h, t * 1000.0);
-                if o.verbose {
-                    match &event {
-                        MiningEvent::Locked(read, _) => {
-                            println!("  locked on {}", read.text)
+            match got {
+                Some((mut crop, region, w, h)) => {
+                    m.schedule(t);
+                    let (event, label) = m.feed(&mut crop, region, w, h, t * 1000.0);
+                    if o.verbose {
+                        match &event {
+                            MiningEvent::Locked(read, label) => println!(
+                                "  locked on {} ({})",
+                                read.text,
+                                label.as_deref().unwrap_or("not in the table")
+                            ),
+                            MiningEvent::Ended(_) => println!("  signal gone"),
+                            _ => {}
                         }
-                        MiningEvent::Ended { .. } => println!("  signal gone"),
-                        _ => {}
+                    }
+                    if let Some(text) = label {
+                        match text {
+                            Some(t) => println!("  {t}"),
+                            None => println!("  -"),
+                        }
                     }
                 }
-                if let Some(text) = label {
-                    match text {
-                        Some(t) => println!("  {t}"),
-                        None => println!("  -"),
-                    }
-                }
+                // Nothing new on the screen yet.
+                None => m.retry(t),
             }
         }
-        // Reads come at the tracker's rate; a pause key is looked at every
+        // Grabs come at the tracker's rate; a pause key is looked at every
         // 20 ms in between.
         let most = if binding.is_some() { 0.02 } else { 0.25 };
         let wait = if m.active {

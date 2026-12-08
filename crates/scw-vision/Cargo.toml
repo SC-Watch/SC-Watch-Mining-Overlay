@@ -1,6 +1,6 @@
 [package]
 name = "scw-vision"
-description = "The mining overlay's image work: OpenCV-exact image functions and IRIS's mining signal reader"
+description = "The mining overlay's image work: OpenCV-exact image functions and IRIS 2.3's mining signal reader"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
