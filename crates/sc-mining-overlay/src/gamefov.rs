@@ -406,16 +406,20 @@ mod tests {
             install_from(Path::new("/games/StarCitizen/LIVE")),
             PathBuf::from("/games/StarCitizen/LIVE")
         );
-        assert_eq!(
-            wine_path(
-                Path::new("/home/p/.wine"),
-                r"C:\Program Files\RSI\LIVE\Bin64\StarCitizen.exe"
-            ),
-            Some(PathBuf::from(
-                "/home/p/.wine/dosdevices/c:/Program Files/RSI/LIVE/Bin64/StarCitizen.exe"
-            ))
-        );
-        assert_eq!(wine_path(Path::new("/p"), "StarCitizen.exe"), None);
+        // A Wine prefix's paths: Linux only.
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(
+                wine_path(
+                    Path::new("/home/p/.wine"),
+                    r"C:\Program Files\RSI\LIVE\Bin64\StarCitizen.exe"
+                ),
+                Some(PathBuf::from(
+                    "/home/p/.wine/dosdevices/c:/Program Files/RSI/LIVE/Bin64/StarCitizen.exe"
+                ))
+            );
+            assert_eq!(wine_path(Path::new("/p"), "StarCitizen.exe"), None);
+        }
     }
 
     #[test]
