@@ -31,8 +31,11 @@ Rust port (branch `rust-port`), made as small as it can be:
 
 ## Use it
 
-Download the zip (Windows) or tar.gz (Linux) from a release or from a CI
-run's artifacts, unpack it anywhere, run `sc-mining-overlay`. Its
+Download the zip (Windows) or tar.gz (Linux, glibc 2.39 or newer) from a
+[release](https://github.com/SC-Watch/sc-watch-mining-overlay/releases) or
+from a CI run's artifacts, unpack it anywhere, run `sc-mining-overlay`. Or
+let [SC All-In-One](https://github.com/SC-Watch/SC-All-In-One-Tool) install,
+update, start and stop it as one of its modules. Its
 [README](packaging/README.txt) says the rest: settings in
 `data/settings.txt` (a pause key, how long a label stays, its size, the
 reading rate, IRIS's tracking boundary, the field of view, the monitor), the
