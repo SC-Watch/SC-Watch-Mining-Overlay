@@ -2,10 +2,11 @@ sc-mining-overlay
 =================
 (@COMMIT@)
 
-IRIS's mining overlay on its own. Scan a rock in Star Citizen and a label
-just under the scanner's signal - the number above the compass - says what
-it is, e.g. "Quantainium 2x". Nothing else runs: no name reading, no
-lookups, no web page. Nothing to install: this folder is the whole program.
+IRIS 2.3's mining overlay on its own. Scan a rock in Star Citizen and a
+label just under the scanner's signal box says what it is, e.g.
+"Quantainium 2x", following the box as your head turns. Nothing else runs:
+no name reading, no lookups, no web page. Nothing to install: this folder
+is the whole program.
 
 HOW TO RUN
 
@@ -31,7 +32,16 @@ SETTINGS
     key      a key that pauses the overlay and carries it on - f8,
              rctrl+f8, or a joystick button such as joy0.b12 (empty: none)
     hold     seconds a label stays after the game drops its number (10)
-    size     the label's letters, % of the signal's digit height (150)
+    size     the label's letters, % of the signal's digit height
+             (100-200, 150)
+    rate     reads a second once it has a box (60; 0 for every frame,
+             30 for half the work)
+    boundary_top, boundary_bottom, boundary_width
+             where it looks for the box, in pixels of a 1440-line screen
+             (IRIS's tracking boundary: 400 to 600 down, 300 wide)
+    fov      the game's field of view: 'auto' reads it from the game's
+             attributes.xml, as IRIS does; or degrees
+    game_folder  the game's folder, if it is not found from the game
     monitor  which monitor the game is on, from 1
     hdr      Windows: 'auto' reads the HDR picture when Windows HDR is on
 
@@ -51,7 +61,8 @@ THE ROCKS
 
 WHERE IT COMES FROM
 
-  The mining reader is IRIS's (github.com/Niteb1rd/IRIS, by Niteb1rd,
-  GPL-3.0), ported to Rust in sc-watch (github.com/SC-Watch/sc-watch-tool)
-  and unchanged from IRIS 2.1 to 2.2. licenses/ lists everything it is
-  built from. sc-mining-overlay is GPL-3.0 too: LICENSE.txt.
+  The mining reader is IRIS 2.3's (github.com/Niteb1rd/IRIS, by Niteb1rd,
+  GPL-3.0) - its two networks, its tracking and its label - ported to Rust
+  in sc-watch (github.com/SC-Watch/sc-watch-tool). licenses/ lists
+  everything it is built from. sc-mining-overlay is GPL-3.0 too:
+  LICENSE.txt.
