@@ -1,27 +1,38 @@
 # Format, lint and test on Windows and Linux, then build the download for
 # each: a folder to unzip and run, kept on the run's page for 30 days.
 #
-#   git tag v0.1.0 && git push origin v0.1.0
+# A release: Actions tab, "Run workflow" on main with "Make a draft release"
+# ticked. Both downloads go in a DRAFT release v<version in Cargo.toml>, named
+# by that version; you press publish after checking them, and the tag is made
+# on that commit then. Or push a tag that matches Cargo.toml's version:
 #
-# also publishes both as a release, once both builds are done; the tag must
-# match the version in Cargo.toml. The release's text is
-# packaging/RELEASE.md.
+#   git tag v0.2.0 && git push origin v0.2.0
+#
+# which makes the same draft. The release's text is packaging/RELEASE.md.
 name: build
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      draft_release:
+        description: "Make a draft release of this version (main only), to check and publish"
+        type: boolean
+        default: false
 
 permissions:
-  contents: write        # the release on a tag
+  contents: write        # the draft release
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # Linux on the oldest supported Ubuntu: a program runs only where the
+        # glibc is at least the one it was built against, and ubuntu-latest
+        # (26.04, glibc 2.43) would leave out Ubuntu 24.04, SteamOS and more.
+        os: [windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +44,17 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+      - name: A release is named by its version
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.draft_release
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "ref=$GITHUB_REF_NAME  version=$version"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
+            exit 1
+          fi
+          echo "SCMO_PACKAGE_LABEL=v$version" >> "$GITHUB_ENV"
       - name: Build
         shell: bash
         run: |
@@ -52,31 +74,53 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  # One release with both downloads, made once both builds are done (two
-  # jobs each making it could race into two releases).
+  # One draft release with both downloads, made once both builds are done
+  # (two jobs each making it could race into two releases).
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && inputs.draft_release)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: The tag matches the version
+      - name: Work out the tag
+        id: tag
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          echo "tag=$GITHUB_REF_NAME  version=$version"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match the version in Cargo.toml ($version)"
-            exit 1
-          fi
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$version"
       - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
-      - uses: softprops/action-gh-release@v3
-        with:
-          name: sc-mining-overlay ${{ github.ref_name }}
-          body_path: packaging/RELEASE.md
-          files: |
-            dist/*.zip
-            dist/*.tar.gz
-          fail_on_unmatched_files: true
+      - name: Both downloads, and nothing else
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          ls -l dist
+          test -f "dist/sc-mining-overlay-$TAG-windows-x86_64.zip"
+          test -f "dist/sc-mining-overlay-$TAG-linux-x86_64.tar.gz"
+          test "$(ls dist | wc -l)" -eq 2
+      - name: The draft release, or fill one that exists
+        # A draft: you press publish, after checking the downloads.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          if gh release view "$TAG" --repo "$repo" >/dev/null 2>&1; then
+            is_draft=$(gh release view "$TAG" --repo "$repo" --json isDraft --jq .isDraft)
+            if [ "$is_draft" != true ]; then
+              echo "::error::$TAG is already published. Set a new version in Cargo.toml first."
+              exit 1
+            fi
+            gh release upload "$TAG" --repo "$repo" --clobber dist/*
+          else
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && gh api "repos/$repo/git/ref/tags/$TAG" >/dev/null 2>&1; then
+              echo "::error::The tag $TAG already exists. Set a new version in Cargo.toml first."
+              exit 1
+            fi
+            # On "Run workflow", the tag is made on this commit when the
+            # draft is published.
+            gh release create "$TAG" --repo "$repo" --draft --target "$GITHUB_SHA" \
+              --title "sc-mining-overlay $TAG" --notes-file packaging/RELEASE.md dist/*
+          fi

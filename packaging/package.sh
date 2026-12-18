@@ -4,7 +4,7 @@
 # Linux. Everything it saves goes in data/ beside it.
 #
 #   dist/sc-mining-overlay/
-#   dist/sc-mining-overlay-<tag or commit>-<os>-x86_64.(zip|tar.gz)
+#   dist/sc-mining-overlay-<version or commit>-<os>-x86_64.(zip|tar.gz)
 #
 # Run from the repository root after
 #   cargo build --release --locked -p sc-mining-overlay
@@ -13,9 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 commit=$(git rev-parse --short HEAD)
-# A release is named by its tag (v0.1.0), any other build by its commit.
+# A release is named by its version (v0.2.0: SCMO_PACKAGE_LABEL, or the tag
+# it is built from), any other build by its commit.
 label=$commit
 case "${GITHUB_REF_NAME:-}" in v[0-9]*) label=$GITHUB_REF_NAME ;; esac
+label=${SCMO_PACKAGE_LABEL:-$label}
 out=dist/sc-mining-overlay
 rm -rf dist
 mkdir -p "$out/licenses"

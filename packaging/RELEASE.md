@@ -2,14 +2,16 @@ IRIS 2.3's mining overlay on its own. Scan a rock in Star Citizen and a label ju
 
 ## Download
 
-- **Windows:** `sc-mining-overlay-…-windows-x86_64.zip`
-- **Linux:** `sc-mining-overlay-…-linux-x86_64.tar.gz` (Bazzite and other immutable systems included)
+- **Windows:** `sc-mining-overlay-v0.2.0-windows-x86_64.zip`
+- **Linux:** `sc-mining-overlay-v0.2.0-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
 
 Unpack it anywhere and run `sc-mining-overlay` - nothing to install. Run the game in a window or borderless, not exclusive fullscreen. A console window says what it is doing; close it, or press Ctrl+C in it, to stop.
 
 Windows may warn about an unrecognised publisher, because the build is not code-signed: choose *More info*, then *Run anyway*.
 
 On a Linux Wayland desktop the first start asks which screen to share: pick the game's and let it remember. The label is drawn over the game on KDE Plasma, Sway and Hyprland; GNOME has no overlay layer, so there it is written in the console.
+
+Or let [SC All-In-One](https://github.com/SC-Watch/SC-All-In-One-Tool) do it: turn on the Mining overlay under its Settings, Modules, and it downloads, updates, starts and stops the overlay from its own tab. It also keeps the overlay closed while [sc-watch](https://github.com/SC-Watch/sc-watch-tool) runs, which has the same overlay built in (its *Mining* setting).
 
 ## Settings
 
