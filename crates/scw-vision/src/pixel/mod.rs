@@ -2,7 +2,7 @@
 //! networks (github.com/Niteb1rd/IRIS, GPL-3.0) - the model files and
 //! their calibrations ([`files`]), the 8-bit convolutions with IRIS's
 //! integer sums ([`quant`]), and the finder's and reader's networks
-//! ([`finder`], [`reader`]) - which IRIS 2.3's mining reader
+//! ([`finder`], [`reader`]) - which IRIS 2.4's mining reader
 //! ([`crate::signal`]) runs on its own models. The name reading built on
 //! them there (plates, rows, colours, frames) is left out.
 
@@ -13,7 +13,7 @@
 pub mod files;
 pub mod finder;
 mod path;
-mod quant;
+pub(crate) mod quant;
 pub mod reader;
 
 pub use files::{Calibration, FinderFile, ModelError, ReaderFile};

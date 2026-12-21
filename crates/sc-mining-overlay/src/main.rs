@@ -4,9 +4,10 @@
 //! tilted as the HUD is, in a click-through window over the game. Nothing
 //! else runs: no name reading, no lookups, no page.
 //!
-//! The mining reader is IRIS 2.3's (github.com/Niteb1rd/IRIS, GPL-3.0): its
-//! two networks (finder-MF1 and reader-MB3-mining), its tracking and its
-//! label placement, ported from its C# in sc-watch's Rust port and held to
+//! The mining reader is IRIS 2.4's (github.com/Niteb1rd/IRIS, GPL-3.0): its
+//! two networks (finder-MS1, which finds the signal's map pin and where its
+//! number ends, and reader-MN1, which reads the number), its tracking and
+//! its label placement, ported from its C# in sc-watch's Rust port and held to
 //! it by the tests in crates/scw-vision.
 
 mod gamefov;
@@ -35,7 +36,8 @@ usage: sc-mining-overlay [options]
                   joy0.b12; 'off' for none
   --hold S        seconds a label stays after the game drops its number
   --size P        the label's letters, % of the signal's digit height
-  --rate N        locked reads a second; 0 for every frame
+  --cpu C         how hard it works once it has a signal: normal, high or
+                  ultra (IRIS's CPU usage)
   --fov D|auto    the game's vertical field of view in degrees, or read it
                   from the game's attributes.xml
   --monitor N     the monitor the game is on, from 1
@@ -77,7 +79,7 @@ fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
                 println!("sc-mining-overlay {}", env!("CARGO_PKG_VERSION"));
                 return Ok(None);
             }
-            "--key" | "--hold" | "--size" | "--rate" | "--fov" | "--monitor" | "--hdr" => {
+            "--key" | "--hold" | "--size" | "--cpu" | "--fov" | "--monitor" | "--hdr" => {
                 let v = value()?;
                 o.set.push((a[2..].to_string(), v));
             }
@@ -258,7 +260,7 @@ fn run(args: &[String]) -> i32 {
     };
     let mut m = MiningRun::new(view, &models, data.join("mining.txt"));
     m.hold_ms = s.hold * 1000.0;
-    m.track_hz = s.rate;
+    m.set_cpu(s.cpu);
     m.set_boundary(MiningBoundary {
         top_px: s.boundary_top,
         bottom_px: s.boundary_bottom,
@@ -268,17 +270,14 @@ fn run(args: &[String]) -> i32 {
     let b = m.tracker.boundary.unwrap_or_default();
     println!("  labels: {}", m.describe());
     println!(
-        "  reading: IRIS 2.3's networks ({}); looks {}-{} px down, {} px wide (at 1440 lines); \
-         locked: {}",
+        "  reading: IRIS 2.4's networks ({}); looks {}-{} px down, {} px wide (at 1440 lines); \
+         locked: followed {:.0} and read {:.0} times a second at most",
         scw_vision::pixel::arithmetic(),
         b.top_px,
         b.bottom_px,
         b.width_px,
-        if s.rate > 0.0 {
-            format!("{:.0} reads a second", s.rate)
-        } else {
-            "every frame".into()
-        }
+        m.tracker.track_max_hz,
+        m.tracker.read_hz,
     );
     println!("  field of view: {}", fov.describe());
     println!(
@@ -361,9 +360,9 @@ fn run(args: &[String]) -> i32 {
                     let (event, label) = m.feed(&mut crop, region, w, h, t * 1000.0);
                     if o.verbose {
                         match &event {
-                            MiningEvent::Locked(read, label) => println!(
+                            MiningEvent::Locked(search, label) => println!(
                                 "  locked on {} ({})",
-                                read.text,
+                                search.read.text,
                                 label.as_deref().unwrap_or("not in the table")
                             ),
                             MiningEvent::Ended(_) => println!("  signal gone"),

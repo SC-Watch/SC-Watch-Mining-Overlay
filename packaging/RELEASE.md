@@ -1,4 +1,4 @@
-IRIS 2.3's mining overlay on its own. Scan a rock in Star Citizen and a label just under the scanner's signal box says what it is, e.g. **Quantainium 2x**, following the box as your head turns and tilted as the HUD tilts it, in a click-through window over the game. Nothing else runs: no name reading, no lookups, no web page.
+IRIS 2.4's mining overlay on its own. Scan a rock in Star Citizen and a label just under the scanner's signal says what it is, e.g. **Quantainium 2x**, following the signal as your head turns and tilted as the HUD tilts it, in a click-through window over the game. Nothing else runs: no name reading, no lookups, no web page.
 
 ## Download
 
@@ -15,12 +15,16 @@ Or let [SC All-In-One](https://github.com/SC-Watch/SC-All-In-One-Tool) do it: tu
 
 ## Settings
 
-The first start writes `data/settings.txt` beside the program, each setting explained: a pause key (`f8`, `rctrl+f8`, or a joystick button like `joy0.b12`), how long a label stays after the game drops its number, the label's size, how often a followed box is read, IRIS's tracking boundary, the game's field of view (read from the game by default), the monitor, and HDR. `data/mining.txt` is IRIS's table of rocks; edits are read again within a second. `sc-mining-overlay --help` lists the command-line options.
+The first start writes `data/settings.txt` beside the program, each setting explained: a pause key (`f8`, `rctrl+f8`, or a joystick button like `joy0.b12`), how long a label stays after the game drops its number, the label's size, how hard it works once it has a signal (IRIS's CPU usage: `cpu = normal`, `high` or `ultra`), IRIS's tracking boundary, the game's field of view (read from the game by default), the monitor, and HDR. `data/mining.txt` is IRIS's table of rocks; edits are read again within a second. `sc-mining-overlay --help` lists the command-line options.
 
 ## Light
 
-It looks for the signal in a 300x200 part of the middle of the screen eight times a second, and once it has a box reads a window round it 60 times a second (the `rate` setting), and nothing else: under 2% of one core while it looks, about 20% while it follows a box.
+It looks for the signal in a 440x200 part of the middle of the screen eight times a second, and once it has one follows it 40 times a second and reads its number 20 times (at `cpu = normal`), and nothing else: about 5% of one core while it looks, about a quarter of one while it follows a signal.
+
+## New: IRIS 2.4's reader
+
+IRIS 2.4 reads the signal from the map pin in front of its number, with two new networks, and freezes the label in place for a moment when the number is lost instead of letting it jump. The `rate` setting is gone: `cpu` (normal, high or ultra, as IRIS's CPU usage) takes its place, and a `rate` line left in settings.txt is reported and ignored. IRIS 2.4 looks 440 pixels wide for the signal; a settings.txt written by 0.2 keeps `boundary_width = 300` - change it to 440, or delete the line for the new default.
 
 ## Credits
 
-The mining reader - IRIS 2.3's two networks, its tracking and its label - and the table of rocks are [IRIS](https://github.com/Niteb1rd/IRIS)'s, by Niteb1rd (GPL-3.0), ported to Rust in [sc-watch](https://github.com/SC-Watch/sc-watch-tool). sc-mining-overlay is GPL-3.0 too; `licenses/` in the download lists everything it is built from.
+The mining reader - IRIS 2.4's two networks, its tracking and its label - and the table of rocks are [IRIS](https://github.com/Niteb1rd/IRIS)'s, by Niteb1rd (GPL-3.0), ported to Rust in [sc-watch](https://github.com/SC-Watch/sc-watch-tool). sc-mining-overlay is GPL-3.0 too; `licenses/` in the download lists everything it is built from.
