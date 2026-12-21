@@ -64,6 +64,11 @@ impl Default for Settings {
 const RATE_GONE: &str = "rate is gone: 'cpu' (normal, high or ultra) sets how often a signal is read now - \
      this line is left out";
 
+/// 0.2 wrote IRIS 2.3's default width into every file, chosen or not. IRIS
+/// 2.4 finds a signal by the pin in front of its number, and looks wider.
+const WIDER: &str = "boundary_width = 300 was 0.2's default: IRIS 2.4's 440 is used. To keep 300, put \
+     'cpu = normal' in place of the rate line";
+
 /// The file as first written: every setting, with what it does.
 pub const TEMPLATE: &str = "\
 # sc-mining-overlay's settings. Edit, save, and start it again.
@@ -104,7 +109,8 @@ fov = auto
 
 # The game's folder (the one with Bin64 and user in it, e.g.
 # C:\\Program Files\\Roberts Space Industries\\StarCitizen\\LIVE), when it is
-# not found from the running game. Empty: found.
+# not in the launcher's default folder. Empty: looked for there. The overlay
+# never looks at the running game itself.
 game_folder =
 
 # The monitor the game is on: 1 for the first (Windows; Linux on X11 - on a
@@ -122,6 +128,8 @@ impl Settings {
     pub fn parse(text: &str) -> (Settings, Vec<String>) {
         let mut s = Settings::default();
         let mut problems = Vec::new();
+        // Written by 0.2: it has a rate, and no cpu.
+        let (mut rate, mut cpu) = (false, false);
         for (n, line) in text.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -131,9 +139,15 @@ impl Settings {
                 problems.push(format!("line {}: not 'name = value'", n + 1));
                 continue;
             };
+            rate |= name.trim() == "rate";
+            cpu |= name.trim() == "cpu";
             if let Err(e) = s.set(name.trim(), value.trim()) {
                 problems.push(format!("line {}: {e}", n + 1));
             }
+        }
+        if rate && !cpu && s.boundary_width == 300 {
+            s.boundary_width = Settings::default().boundary_width;
+            problems.push(WIDER.into());
         }
         (s, problems)
     }
@@ -237,5 +251,17 @@ mod tests {
             "{problems:?}"
         );
         assert!(problems[6].starts_with("line 16: cpu:"), "{problems:?}");
+    }
+
+    #[test]
+    fn a_file_written_by_0_2_gets_iris_2_4s_search_width() {
+        let (s, problems) = Settings::parse("rate = 60\nboundary_width = 300\n");
+        assert_eq!(s.boundary_width, 440);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        let (s, _) = Settings::parse("rate = 60\nboundary_width = 500\n");
+        assert_eq!(s.boundary_width, 500, "a width somebody chose");
+        let (s, problems) = Settings::parse("cpu = normal\nboundary_width = 300\n");
+        assert_eq!(s.boundary_width, 300, "chosen since");
+        assert!(problems.is_empty(), "{problems:?}");
     }
 }

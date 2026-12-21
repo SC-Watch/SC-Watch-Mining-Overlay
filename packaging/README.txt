@@ -42,7 +42,9 @@ SETTINGS
              screen (IRIS's tracking boundary: 400 to 600 down, 440 wide)
     fov      the game's field of view: 'auto' reads it from the game's
              attributes.xml, as IRIS does; or degrees
-    game_folder  the game's folder, if it is not found from the game
+    game_folder  the game's folder (the one with Bin64 and user in it),
+             if it is not in the launcher's default folder. Without it
+             the label is tilted as at a field of view of 70
     monitor  which monitor the game is on, from 1
     hdr      Windows: 'auto' reads the HDR picture when Windows HDR is on
 
@@ -51,9 +53,11 @@ SETTINGS
   options; --list-inputs names your joysticks' buttons.
 
   From 0.2: 'rate' is gone - 'cpu' takes its place (a rate line left in
-  the file is reported and ignored). A settings.txt written by 0.2 keeps
-  boundary_width = 300; IRIS 2.4 looks 440 wide - change it, or delete
-  the line for the new default.
+  the file is reported and ignored), and 0.2's default boundary_width,
+  300, is read as IRIS 2.4's 440. And the game's folder is no longer
+  found from the running game: the overlay only reads the screen and
+  never looks at the game's process. If the game is not in the
+  launcher's default folder, set game_folder.
 
   Linux: keyboard keys need your user in the 'input' group (joystick
   buttons work as they are). sc-mining-overlay --setup-keys sets that up -

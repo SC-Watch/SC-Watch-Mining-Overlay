@@ -7,7 +7,7 @@ HUD tilts it, in a click-through window over the game. Nothing else runs: no
 name reading, no RSI lookups, no web page.
 
 It is the mining part of [sc-watch](https://github.com/SC-Watch/sc-watch-tool)'s
-Rust port (branch `rust-port`), made as small as it can be:
+code, made as small as it can be:
 
 - **Light.** It looks for the signal in IRIS's tracking boundary (440x200
   at 1440 lines, the middle of the screen) eight times a second; once it has
@@ -23,8 +23,8 @@ Rust port (branch `rust-port`), made as small as it can be:
   which reads the number), its search and tracking, its label's value,
   colours and placement - led on by the signal's speed, frozen when the
   number is lost for a moment, warped into the HUD's perspective at the
-  game's field of view (read from the game's `attributes.xml`, as IRIS
-  does) - and the table of rocks are IRIS's
+  game's field of view (read from the game's `attributes.xml`) - and the
+  table of rocks are IRIS's
   ([github.com/Niteb1rd/IRIS](https://github.com/Niteb1rd/IRIS), GPL-3.0),
   ported from its C# and held to IRIS's own answers.
 - **Windows and Linux.** Windows: Desktop Duplication, with Windows HDR
@@ -48,9 +48,15 @@ the rock table in `data/mining.txt`, `--help` for the options.
 front of its number, not the box's corners - and sets how often it reads by
 its CPU usage, so `rate` is gone: `cpu = normal`, `high` or `ultra` takes
 its place (a `rate` line left in settings.txt is reported and ignored).
-IRIS 2.4 also widened its tracking boundary to 440 pixels; a settings.txt
-written by 0.2 keeps its `boundary_width = 300` - make it 440, or delete
-the line for the new default.
+IRIS 2.4 also widened its tracking boundary to 440 pixels: a settings.txt
+written by 0.2 with its default, `boundary_width = 300`, is read as 440; a
+width you chose yourself is kept.
+
+The overlay no longer finds the game's folder from the running game, as IRIS
+does and 0.2 did: it only reads the screen, and never opens or inspects the
+game's process. The field of view comes from the launcher's default folders;
+if the game is elsewhere, set `game_folder` (or `fov` in degrees). Without
+either, the label is tilted as at 70 degrees.
 
 ## Build
 
@@ -77,16 +83,15 @@ packaging/                 the download's script and README
 ```
 
 `crates/scw-*` are trimmed copies of sc-watch-tool's crates of the same names
-(`scw-vision/src/signal`, `cv/warp.rs` and `pixel/` as in sc-watch-tool's
-branch `claude/gracious-shannon-w7jg4i`, where IRIS 2.4's mining reader was
-ported),
-kept file for file, so a fix made there can be carried here by diffing the
-two. Left out: the name readers (`iris`, `names`, `pipeline`, and of `pixel`
-all but the network code the mining networks share), IRIS 2.2's digit
-reader, the saved-frame source, and the tests that need sc-watch's own
-fixtures. One deliberate difference, worth carrying back:
-`scw-capture/src/x11.rs` grabs only the part asked for (`grab_region`); the
-port grabs the whole window and cuts the part out, 15 MB a read.
+(`scw-vision/src/signal`, `cv/warp.rs` and `pixel/` as in sc-watch-tool 0.5.0,
+where IRIS 2.4's mining reader was ported), kept file for file, so a fix made
+there can be carried here by diffing the two. Left out: the name readers
+(`iris`, `names`, `pipeline`, and of `pixel` all but the network code the
+mining networks share), IRIS 2.2's digit reader, the saved-frame source, and
+the tests that need sc-watch's own fixtures. One deliberate difference, worth
+carrying back: `scw-capture/src/x11.rs` grabs only the part asked for
+(`grab_region`); the port grabs the whole window and cuts the part out, 15 MB
+a read.
 
 Not IRIS, on purpose: the label stays `hold` seconds after the game drops
 its number (0 for IRIS's way, gone with the number), and on a Linux desktop

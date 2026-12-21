@@ -2,8 +2,8 @@ IRIS 2.4's mining overlay on its own. Scan a rock in Star Citizen and a label ju
 
 ## Download
 
-- **Windows:** `sc-mining-overlay-v0.2.0-windows-x86_64.zip`
-- **Linux:** `sc-mining-overlay-v0.2.0-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
+- **Windows:** `sc-mining-overlay-v0.3.0-windows-x86_64.zip`
+- **Linux:** `sc-mining-overlay-v0.3.0-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
 
 Unpack it anywhere and run `sc-mining-overlay` - nothing to install. Run the game in a window or borderless, not exclusive fullscreen. A console window says what it is doing; close it, or press Ctrl+C in it, to stop.
 
@@ -15,7 +15,7 @@ Or let [SC All-In-One](https://github.com/SC-Watch/SC-All-In-One-Tool) do it: tu
 
 ## Settings
 
-The first start writes `data/settings.txt` beside the program, each setting explained: a pause key (`f8`, `rctrl+f8`, or a joystick button like `joy0.b12`), how long a label stays after the game drops its number, the label's size, how hard it works once it has a signal (IRIS's CPU usage: `cpu = normal`, `high` or `ultra`), IRIS's tracking boundary, the game's field of view (read from the game by default), the monitor, and HDR. `data/mining.txt` is IRIS's table of rocks; edits are read again within a second. `sc-mining-overlay --help` lists the command-line options.
+The first start writes `data/settings.txt` beside the program, each setting explained: a pause key (`f8`, `rctrl+f8`, or a joystick button like `joy0.b12`), how long a label stays after the game drops its number, the label's size, how hard it works once it has a signal (IRIS's CPU usage: `cpu = normal`, `high` or `ultra`), IRIS's tracking boundary, the game's field of view (read from the game's settings file by default), the monitor, and HDR. `data/mining.txt` is IRIS's table of rocks; edits are read again within a second. `sc-mining-overlay --help` lists the command-line options.
 
 ## Light
 
@@ -23,7 +23,11 @@ It looks for the signal in a 440x200 part of the middle of the screen eight time
 
 ## New: IRIS 2.4's reader
 
-IRIS 2.4 reads the signal from the map pin in front of its number, with two new networks, and freezes the label in place for a moment when the number is lost instead of letting it jump. The `rate` setting is gone: `cpu` (normal, high or ultra, as IRIS's CPU usage) takes its place, and a `rate` line left in settings.txt is reported and ignored. IRIS 2.4 looks 440 pixels wide for the signal; a settings.txt written by 0.2 keeps `boundary_width = 300` - change it to 440, or delete the line for the new default.
+IRIS 2.4 reads the signal from the map pin in front of its number, with two new networks, and freezes the label in place for a moment when the number is lost instead of letting it jump. The `rate` setting is gone: `cpu` (normal, high or ultra, as IRIS's CPU usage) takes its place, and a `rate` line left in settings.txt is reported and ignored. IRIS 2.4 looks 440 pixels wide for the signal: 0.2's default, `boundary_width = 300`, is read as 440, and a width you chose yourself is kept.
+
+## New: it never looks at the game's process
+
+0.2 found the game's folder by asking Windows where the running `StarCitizen.exe` is, as IRIS does (on Linux, from the Wine process). That is gone: the overlay only reads the screen, and the game's settings file for the field of view. It looks for that file in the launcher's default folders. **If your game is installed elsewhere, set `game_folder` in settings.txt** (or `fov` in degrees); without either, the label is tilted as at 70 degrees.
 
 ## Credits
 
