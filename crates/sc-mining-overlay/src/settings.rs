@@ -4,6 +4,8 @@
 
 use std::path::Path;
 
+use scw_vision::signal::CpuUsage;
+
 /// What the overlay is told.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -16,9 +18,9 @@ pub struct Settings {
     /// The label's letters as a share of the signal's digit height, in %
     /// (IRIS's mining_label_zoom_percent).
     pub size: f64,
-    /// Locked reads a second (IRIS reads every frame the game draws); 0
-    /// for every new frame.
-    pub rate: f64,
+    /// IRIS's CPU use: how often a locked signal is followed and read
+    /// (normal 40 and 20 times a second, high 60 and 30, ultra 90 and 40).
+    pub cpu: CpuUsage,
     /// IRIS's mining tracking boundary: where the signal is looked for
     /// while nothing is locked, in pixels of a 1440-line screen - from
     /// `boundary_top` to `boundary_bottom` down, `boundary_width` wide about
@@ -45,10 +47,10 @@ impl Default for Settings {
             key: String::new(),
             hold: 10.0,
             size: 150.0,
-            rate: 60.0,
+            cpu: CpuUsage::Normal,
             boundary_top: 400,
             boundary_bottom: 600,
-            boundary_width: 300,
+            boundary_width: 440,
             fov: "auto".into(),
             game_folder: String::new(),
             monitor: 1,
@@ -57,10 +59,15 @@ impl Default for Settings {
     }
 }
 
+/// 0.2's reading rate, said when a file still has it: IRIS 2.4 sets its
+/// rates by its CPU usage.
+const RATE_GONE: &str = "rate is gone: 'cpu' (normal, high or ultra) sets how often a signal is read now - \
+     this line is left out";
+
 /// The file as first written: every setting, with what it does.
 pub const TEMPLATE: &str = "\
 # sc-mining-overlay's settings. Edit, save, and start it again.
-# A command-line option (--key, --hold, --size, --rate, --fov, --monitor,
+# A command-line option (--key, --hold, --size, --cpu, --fov, --monitor,
 # --hdr) overrides its line here for that run.
 
 # The key that pauses the overlay and carries it on: a key (f8), a
@@ -77,9 +84,10 @@ hold = 10
 # (100-200 %, as IRIS's label zoom).
 size = 150
 
-# How many times a second a locked signal is read and its label moved with
-# it (12-240); 0 for every frame the game draws, as IRIS does.
-rate = 60
+# How hard it works once it has a signal (IRIS's CPU usage): normal
+# follows the signal 40 times a second and reads its number 20 times;
+# high 60 and 30; ultra 90 and 40.
+cpu = normal
 
 # Where the signal is looked for while nothing is locked (IRIS's mining
 # tracking boundary): from boundary_top to boundary_bottom pixels down,
@@ -87,7 +95,7 @@ rate = 60
 # 1440-line screen, scaled to yours.
 boundary_top = 400
 boundary_bottom = 600
-boundary_width = 300
+boundary_width = 440
 
 # The game's vertical field of view, which tilts the label as the game
 # tilts its HUD: 'auto' reads it from the game's attributes.xml (as IRIS
@@ -142,10 +150,15 @@ impl Settings {
             "key" => self.key = value.to_string(),
             "hold" => self.hold = number(0.0, 60.0)?,
             "size" => self.size = number(100.0, 200.0)?,
-            "rate" => {
-                let v = number(0.0, 240.0)?;
-                self.rate = if v > 0.0 { v.max(12.0) } else { 0.0 };
+            "cpu" => {
+                self.cpu = match value.to_ascii_lowercase().as_str() {
+                    "normal" => CpuUsage::Normal,
+                    "high" => CpuUsage::High,
+                    "ultra" => CpuUsage::Ultra,
+                    _ => return Err(format!("cpu: {value:?} is not normal, high or ultra")),
+                }
             }
+            "rate" => return Err(RATE_GONE.into()),
             "boundary_top" => self.boundary_top = number(0.0, 1440.0)? as i32,
             "boundary_bottom" => self.boundary_bottom = number(0.0, 1440.0)? as i32,
             "boundary_width" => self.boundary_width = number(100.0, 10000.0)? as i32,
@@ -202,17 +215,27 @@ mod tests {
         let (s, problems) = Settings::parse(
             "key = rctrl+f8\nhold = 2.5\nsize = 900\nmonitor = 2\nhdr = off\n\
              # a comment\nbogus = 1\nmonitor = 0\nhold = soon\njust words\n\
-             rate = 5\nfov = 95\nfov = wide\nboundary_width = 20\n",
+             cpu = High\nfov = 95\nfov = wide\nboundary_width = 20\nrate = 60\n\
+             cpu = most\n",
         );
         assert_eq!(s.key, "rctrl+f8");
         assert_eq!(s.hold, 2.5);
         assert_eq!(s.size, 200.0, "clamped");
-        assert_eq!(s.rate, 12.0, "at least 12 a second, or 0");
+        assert_eq!(
+            s.cpu,
+            CpuUsage::High,
+            "a bad later line keeps the earlier value"
+        );
         assert_eq!(s.fov, "95", "a bad later line keeps the earlier value");
         assert_eq!(s.boundary_width, 100);
         assert_eq!(s.monitor, 2, "a bad later line keeps the earlier value");
         assert_eq!(s.hdr, "off");
-        assert_eq!(problems.len(), 5, "{problems:?}");
+        assert_eq!(problems.len(), 7, "{problems:?}");
         assert!(problems[0].starts_with("line 7: no setting"));
+        assert!(
+            problems[5].starts_with("line 15: rate is gone"),
+            "{problems:?}"
+        );
+        assert!(problems[6].starts_with("line 16: cpu:"), "{problems:?}");
     }
 }

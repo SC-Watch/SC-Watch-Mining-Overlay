@@ -1,5 +1,5 @@
 //! A trimmed copy of sc-watch-tool's scw-vision mining module: the mining
-//! table (IRIS's mining.txt, [`table`]) and the types IRIS 2.3's signal
+//! table (IRIS's mining.txt, [`table`]) and the types IRIS 2.4's signal
 //! reader ([`crate::signal`]) shares with it. IRIS 2.1 and 2.2's digit
 //! reader, which this module also holds there, is left out: IRIS 2.3
 //! replaced it.
