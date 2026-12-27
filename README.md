@@ -44,6 +44,15 @@ update, start and stop it as one of its modules. Its
 hard it works, IRIS's tracking boundary, the field of view, the monitor),
 the rock table in `data/mining.txt`, `--help` for the options.
 
+**On another screen.** While it runs, the overlay also writes the number it
+reads to a small file, `sc-watch/scan.json` in your session's own folder
+(`$XDG_RUNTIME_DIR` on Linux, the temporary folder on Windows), for
+[SC Watch MFD](https://github.com/SC-Watch/sc-watch-mfd) 0.7.0 or later:
+its MINING page then shows what is in the rock by itself. The file holds
+the number, the time and this program's name, and goes when the overlay is
+paused; nothing is sent anywhere. Any other program may read it: see
+[`share.rs`](crates/sc-mining-overlay/src/share.rs).
+
 **From 0.2:** IRIS 2.4 reads the signal differently - from the map pin in
 front of its number, not the box's corners - and sets how often it reads by
 its CPU usage, so `rate` is gone: `cpu = normal`, `high` or `ultra` takes

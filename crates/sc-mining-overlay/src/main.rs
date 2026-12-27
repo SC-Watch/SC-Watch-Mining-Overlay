@@ -13,6 +13,7 @@
 mod gamefov;
 mod run;
 mod settings;
+mod share;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod terminal;
 
@@ -260,6 +261,7 @@ fn run(args: &[String]) -> i32 {
     };
     let mut m = MiningRun::new(view, &models, data.join("mining.txt"));
     m.hold_ms = s.hold * 1000.0;
+    m.set_share(share::Share::usual());
     m.set_cpu(s.cpu);
     m.set_boundary(MiningBoundary {
         top_px: s.boundary_top,

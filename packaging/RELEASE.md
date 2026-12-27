@@ -2,8 +2,8 @@ IRIS 2.4's mining overlay on its own. Scan a rock in Star Citizen and a label ju
 
 ## Download
 
-- **Windows:** `sc-mining-overlay-v0.3.0-windows-x86_64.zip`
-- **Linux:** `sc-mining-overlay-v0.3.0-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
+- **Windows:** `sc-mining-overlay-v0.3.1-windows-x86_64.zip`
+- **Linux:** `sc-mining-overlay-v0.3.1-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
 
 Unpack it anywhere and run `sc-mining-overlay` - nothing to install. Run the game in a window or borderless, not exclusive fullscreen. A console window says what it is doing; close it, or press Ctrl+C in it, to stop.
 
@@ -21,11 +21,15 @@ The first start writes `data/settings.txt` beside the program, each setting expl
 
 It looks for the signal in a 440x200 part of the middle of the screen eight times a second, and once it has one follows it 40 times a second and reads its number 20 times (at `cpu = normal`), and nothing else: about 5% of one core while it looks, about a quarter of one while it follows a signal.
 
-## New: IRIS 2.4's reader
+## New in 0.3.1: it tells SC Watch MFD what it reads
+
+[SC Watch MFD](https://github.com/SC-Watch/sc-watch-mfd) 0.7.0 has a MINING page that says what is in a rock, where such rocks are and whether your laser breaks it. While the overlay runs, that page now gets the scan number by itself. The overlay writes it to a small file on your computer, `sc-watch/scan.json` in your session's own folder (`$XDG_RUNTIME_DIR` on Linux, the temporary folder on Windows): the number, the time and the program's name, nothing else. Nothing is sent anywhere, and there is nothing to set.
+
+## New in 0.3.0: IRIS 2.4's reader
 
 IRIS 2.4 reads the signal from the map pin in front of its number, with two new networks, and freezes the label in place for a moment when the number is lost instead of letting it jump. The `rate` setting is gone: `cpu` (normal, high or ultra, as IRIS's CPU usage) takes its place, and a `rate` line left in settings.txt is reported and ignored. IRIS 2.4 looks 440 pixels wide for the signal: 0.2's default, `boundary_width = 300`, is read as 440, and a width you chose yourself is kept.
 
-## New: it never looks at the game's process
+## New in 0.3.0: it never looks at the game's process
 
 0.2 found the game's folder by asking Windows where the running `StarCitizen.exe` is, as IRIS does (on Linux, from the Wine process). That is gone: the overlay only reads the screen, and the game's settings file for the field of view. It looks for that file in the launcher's default folders. **If your game is installed elsewhere, set `game_folder` in settings.txt** (or `fov` in degrees); without either, the label is tilted as at 70 degrees.
 

@@ -69,6 +69,14 @@ THE ROCKS
   many rocks make each total. Edit it and the overlay reads it again within
   a second. Delete it to get the built-in table back.
 
+ON ANOTHER SCREEN
+
+  While it runs, the overlay writes the number it reads to a small file,
+  sc-watch/scan.json in your session's own folder ($XDG_RUNTIME_DIR; on
+  Windows the temporary folder). SC Watch MFD 0.7.0 or later
+  (github.com/SC-Watch/sc-watch-mfd) reads it there and shows what is in
+  the rock on its MINING page. Nothing is sent anywhere.
+
 WHERE IT COMES FROM
 
   The mining reader is IRIS 2.4's (github.com/Niteb1rd/IRIS, by Niteb1rd,

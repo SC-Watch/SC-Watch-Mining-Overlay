@@ -21,6 +21,8 @@ use scw_vision::signal::{
 };
 use scw_vision::{Image, Rect};
 
+use crate::share::Share;
+
 /// A table file larger than this is not read (IRIS's limit).
 const TABLE_MAX_BYTES: u64 = 1024 * 1024;
 
@@ -287,6 +289,8 @@ pub struct MiningRun {
     /// Where the label was drawn for the last two frames (left out of the
     /// next crop when the capture sees the window).
     masks: [Option<Rect>; 2],
+    /// Where other programs read the number (SC Watch MFD).
+    share: Option<Share>,
 }
 
 impl MiningRun {
@@ -314,6 +318,7 @@ impl MiningRun {
             label_seen_ms: f64::NEG_INFINITY,
             hold_ms: 10_000.0,
             masks: [None, None],
+            share: None,
         }
     }
 
@@ -328,6 +333,19 @@ impl MiningRun {
         let (track, read) = (s.track_max_hz(usage), s.read_max_hz(usage));
         self.tracker.track_max_hz = track;
         self.tracker.read_hz = read;
+    }
+
+    /// Tells other programs the number from now on ([`crate::share`]).
+    pub fn set_share(&mut self, share: Option<Share>) {
+        self.share = share;
+    }
+
+    /// The number of the signal locked, once it is read for sure (one that
+    /// is not in the table takes a few more reads).
+    fn tell(&mut self) {
+        if let Some(s) = &mut self.share {
+            s.tell(self.tracker.locked().and_then(|l| l.value));
+        }
     }
 
     /// The tracking boundary (IRIS's mining_boundary_*_px).
@@ -390,6 +408,7 @@ impl MiningRun {
             } else {
                 interval
             };
+        self.tell();
     }
 
     /// The key was pressed: paused or carrying on; true when now on. A
@@ -399,6 +418,9 @@ impl MiningRun {
         if !self.active {
             self.tracker.reset();
             self.set_shown(None);
+            if let Some(s) = &mut self.share {
+                s.quiet();
+            }
         }
         self.active
     }
@@ -490,6 +512,7 @@ impl MiningRun {
             .tracker
             .feed(crop, region, width, height, now_ms, now_ms);
         let text = self.present(now_ms);
+        self.tell();
         (event, text)
     }
 
@@ -625,6 +648,29 @@ mod tests {
         let (event, label) = run.feed(&mut crop, r, 2560, 1440, 0.0);
         assert!(matches!(event, MiningEvent::Searching(_)), "{event:?}");
         assert_eq!(label, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn other_programs_are_told_what_it_reads_while_it_runs() {
+        let d = dir("share");
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let models = models().unwrap();
+        let mut run = MiningRun::new(Box::new(Seen(seen)), &models, d.join("mining.txt"));
+        let file = d.join("scan.json");
+        run.set_share(Some(Share::at(file.clone())));
+        let r = run.wanted(2560, 1440, 0.0);
+        let mut crop = Image::new(r.w as usize, r.h as usize, 3);
+        run.feed(&mut crop, r, 2560, 1440, 0.0);
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("\"signal\":null"), "{text}");
+        run.toggle();
+        assert!(!file.exists(), "paused");
+        run.toggle();
+        run.retry(1.0);
+        assert!(file.exists(), "said also while the screen stands still");
+        drop(run);
+        assert!(!file.exists(), "stopped");
         let _ = std::fs::remove_dir_all(&d);
     }
 
