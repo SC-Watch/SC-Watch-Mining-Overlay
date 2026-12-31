@@ -23,10 +23,10 @@ It looks for the signal in a 440x200 part of the middle of the screen eight time
 
 ## New in 0.4.0: "Can I break it" fills itself in
 
-With [SC Watch MFD](https://github.com/SC-Watch/sc-watch-mfd) 0.9.0 or later running, the overlay also reads the mining HUD's RESULTS panel - the rock's name, mass, resistance and instability, and the game's own word for how hard it is - and the MFD's MINING page works out by itself whether your laser breaks the rock. Nothing to type and nothing to set.
+With [SC Watch MFD](https://github.com/SC-Watch/sc-watch-mfd) 0.10.0 or later running, the overlay also reads the mining HUD's RESULTS panel - the rock's name, mass, resistance and instability, and the game's own word for how hard it is - and the laser and modules the HUD names. The MFD's MINING page then works out by itself whether your laser breaks the rock. Nothing to type and nothing to set.
 
 - **Only while the MFD asks.** The MFD asks while it runs and you sit in a mining ship. Otherwise the overlay does what it always did: the rock's name under the signal, and nothing else. Even the text models stay unloaded.
-- **So far it knows the Golem's panel.** Other mining ships may draw theirs differently. If yours isn't read, a full-size screenshot of the panel helps.
+- **Tried in the Golem and the MOLE**, there in the pilot's seat and in a turret. The pilot's HUD of a MOLE names no laser, so the MFD takes the ones you set there. Other mining ships may draw their HUD differently. If yours isn't read, a full-size screenshot of it helps.
 - **The download is bigger** by the text models it reads the panel with (PaddleOCR's PP-OCRv3, the ones SC Watch reads chat with).
 - What it reads goes into the same small file on your computer as the scan number. Nothing is sent anywhere, and it still only looks at the screen, never at the game's process.
 

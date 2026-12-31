@@ -17,6 +17,16 @@
 //!           "resistance_change":24,"instability":164.12,
 //!           "instability_change":34,"verdict":"IMPOSSIBLE"}
 //!
+//! And beside it, once it was read, what the HUD says is fitted, as it is
+//! read: a letter may be wrong. The laser is empty where the HUD has none to
+//! name, as at the pilot's seat of a MOLE:
+//!
+//!   "gear":{"laser":"PITMAN",
+//!           "modules":[{"name":"FOCUS III","power":-5,"window":40}]}
+//!
+//! A module's numbers are what the HUD says it changes, in percent, null
+//! where that was not read.
+//!
 //! It asks with a file beside this one, ask.json, written every few seconds
 //! while it wants the rock:
 //!
@@ -31,6 +41,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use scw_ocr::gear::Gear;
 use scw_ocr::panel::Rock;
 
 /// Who writes it.
@@ -47,6 +58,7 @@ pub struct Scan {
     /// Another program asks for the rock.
     pub asked: bool,
     pub rock: Option<Rock>,
+    pub gear: Option<Gear>,
 }
 
 /// Where other programs look for the number.
@@ -97,8 +109,12 @@ impl Share {
             (None, true) => ",\"rock\":null".to_string(),
             (Some(rock), true) => format!(",\"rock\":{}", json(rock)),
         };
+        let gear = match &scan.gear {
+            Some(gear) if scan.asked => format!(",\"gear\":{}", gear_json(gear)),
+            _ => String::new(),
+        };
         let text = format!(
-            "{{\"format\":1,\"program\":\"{PROGRAM}\",\"signal\":{signal},\"at\":{at}{rock}}}\n"
+            "{{\"format\":1,\"program\":\"{PROGRAM}\",\"signal\":{signal},\"at\":{at}{rock}{gear}}}\n"
         );
         let _ = write(&self.file, &text);
     }
@@ -136,6 +152,27 @@ fn json(rock: &Rock) -> String {
     )
 }
 
+fn gear_json(gear: &Gear) -> String {
+    let or_null = |n: Option<f64>| n.map_or("null".to_string(), |n| n.to_string());
+    let modules: Vec<_> = gear
+        .modules
+        .iter()
+        .map(|m| {
+            format!(
+                "{{\"name\":\"{}\",\"power\":{},\"window\":{}}}",
+                m.name,
+                or_null(m.power),
+                or_null(m.window)
+            )
+        })
+        .collect();
+    format!(
+        "{{\"laser\":\"{}\",\"modules\":[{}]}}",
+        gear.laser,
+        modules.join(",")
+    )
+}
+
 /// Written beside it and moved into place, so no one reads half a file.
 fn write(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
@@ -151,6 +188,7 @@ fn write(file: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scw_ocr::gear::Module;
 
     fn signal(signal: Option<i32>) -> Scan {
         Scan {
@@ -188,6 +226,20 @@ mod tests {
                     \"instability_change\":35,\"verdict\":\"EASY\"}}\n";
         assert!(text.ends_with(rock), "{text}");
         assert!(text.contains("\"signal\":3170,"), "{text}");
+        scan.gear = Some(Gear {
+            laser: "HELIX II".into(),
+            modules: vec![Module {
+                name: "FOCUS III".into(),
+                power: Some(-5.0),
+                window: None,
+            }],
+        });
+        let gear = ",\"gear\":{\"laser\":\"HELIX II\",\"modules\":[{\"name\":\"FOCUS III\",\"power\":-5,\"window\":null}]}}\n";
+        assert!(told(&scan).ends_with(gear));
+        scan.gear = Some(Gear::default());
+        assert!(told(&scan).ends_with(",\"gear\":{\"laser\":\"\",\"modules\":[]}}\n"));
+        scan.asked = false;
+        assert!(!told(&scan).contains("gear"));
         drop(share);
         let _ = std::fs::remove_dir_all(&d);
     }

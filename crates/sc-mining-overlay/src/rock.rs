@@ -10,12 +10,17 @@
 //!
 //! The reader has a thread of its own, so the label over the rock does not
 //! wait for it. What it reads counts once it has read the same twice.
+//!
+//! Beside the rock it reads what the HUD says is fitted ([`scw_ocr::gear`]):
+//! once a rock is on the panel, and again only a minute later, or with the
+//! next rock after the panel was gone, as in another seat.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use scw_ocr::Ocr;
+use scw_ocr::gear::{Fitted, Gear};
 use scw_ocr::panel::{Found, Look, PanelReader, Rock};
 use scw_vision::{Image, Rect};
 
@@ -34,6 +39,13 @@ const AGAIN_S: f64 = 1.5;
 /// And once it has said the same this many times.
 const STEADY: u32 = 5;
 const STEADY_S: f64 = 3.0;
+/// Between two looks at what is fitted until they say the same, and after.
+const GEAR_S: f64 = 1.0;
+const GEAR_AGAIN_S: f64 = 60.0;
+/// Without a line that names a laser, or where the HUD says it has none to
+/// name: the search goes on slowly after so many.
+const GEAR_MISSES: u32 = 4;
+const GEAR_LATER_S: f64 = 20.0;
 /// Reads without the panel before it is searched for again, and before the
 /// rock is gone.
 const MISSES: u32 = 3;
@@ -47,16 +59,29 @@ const SEARCHES: [(bool, Look); 4] = [
     (true, Look::Thorough),
 ];
 
+/// What is read off a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Read {
+    Rock(Look),
+    Gear(Look),
+}
+
 /// A picture to read, from `region` of a screen that is `lines` tall.
 struct Job {
     img: Image<u8>,
     region: Rect,
     lines: usize,
-    look: Look,
+    read: Read,
 }
 
-/// What was found, in the screen's pixels.
-type Answer = Result<Option<Found>, String>;
+/// What was found, the panel in the screen's pixels.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Rock(Option<Found>),
+    Gear(Option<Fitted>),
+}
+
+type Answer = Result<Seen, String>;
 
 struct Reader {
     jobs: SyncSender<Job>,
@@ -72,17 +97,21 @@ impl Reader {
             .spawn(move || {
                 let reader = Ocr::embedded().map(|ocr| PanelReader::new(ocr.with_threads(1)));
                 while let Ok(job) = to_do.recv() {
-                    let answer = match &reader {
-                        Ok(r) => r.read(&job.img, job.lines, job.look),
-                        Err(e) => Err(e.clone()),
+                    let answer = match (&reader, job.read) {
+                        (Ok(r), Read::Rock(look)) => {
+                            r.read(&job.img, job.lines, look).map(|found| {
+                                Seen::Rock(found.map(|mut f| {
+                                    f.at.x += job.region.x;
+                                    f.at.y += job.region.y;
+                                    f
+                                }))
+                            })
+                        }
+                        (Ok(r), Read::Gear(look)) => {
+                            r.gear(&job.img, job.lines, look).map(Seen::Gear)
+                        }
+                        (Err(e), _) => Err(e.clone()),
                     };
-                    let answer = answer.map(|found| {
-                        found.map(|mut f| {
-                            f.at.x += job.region.x;
-                            f.at.y += job.region.y;
-                            f
-                        })
-                    });
                     if done.send(answer).is_err() {
                         break;
                     }
@@ -113,6 +142,11 @@ pub struct RockWatch {
     /// The last read, until the next one says the same.
     before: Option<Rock>,
     rock: Option<Rock>,
+    /// The same for what is fitted, and how often in a row it wasn't there.
+    gear_before: Option<Gear>,
+    gear: Option<Gear>,
+    gear_misses: u32,
+    gear_at: f64,
     /// Said once.
     problem: Option<String>,
 }
@@ -134,6 +168,10 @@ impl RockWatch {
             steady: 0,
             before: None,
             rock: None,
+            gear_before: None,
+            gear: None,
+            gear_misses: 0,
+            gear_at: f64::NEG_INFINITY,
             problem: None,
         }
     }
@@ -146,6 +184,11 @@ impl RockWatch {
     /// The rock on the panel, once it was read twice.
     pub fn rock(&self) -> Option<&Rock> {
         self.rock.as_ref()
+    }
+
+    /// What the HUD says is fitted, once it was read twice.
+    pub fn gear(&self) -> Option<&Gear> {
+        self.gear.as_ref()
     }
 
     /// Looks whether it is asked, and takes what was read. Called at every
@@ -182,7 +225,8 @@ impl RockWatch {
         };
         self.busy = false;
         match answer {
-            Ok(found) if self.asked => self.take(found, now),
+            Ok(Seen::Rock(found)) if self.asked => self.take(found, now),
+            Ok(Seen::Gear(found)) if self.asked => self.take_gear(found.map(|f| f.gear), now),
             Ok(_) => {}
             Err(e) => {
                 self.next_at = now + 10.0 * SEARCH_S;
@@ -202,6 +246,10 @@ impl RockWatch {
             if self.misses >= MISSES {
                 self.before = None;
                 self.rock = None;
+                // The player may sit somewhere else when it is back.
+                self.gear_before = None;
+                self.gear_misses = 0;
+                self.gear_at = f64::NEG_INFINITY;
             }
             if self.at.is_none() {
                 self.searches += 1;
@@ -226,6 +274,50 @@ impl RockWatch {
         self.before = Some(found.rock);
     }
 
+    /// Reads differ by a letter now and then, so nearly the same is the same.
+    fn take_gear(&mut self, found: Option<Gear>, now: f64) {
+        let Some(found) = found else {
+            self.gear_before = None;
+            self.gear_misses += 1;
+            let given_up = self.gear_misses >= GEAR_MISSES;
+            if given_up {
+                self.gear = None;
+            }
+            self.gear_at = now + if given_up { GEAR_LATER_S } else { GEAR_S };
+            return;
+        };
+        self.gear_misses = 0;
+        let before = self.gear_before.take().filter(|b| b.alike(&found));
+        self.gear_at = now
+            + if before.is_some() {
+                GEAR_AGAIN_S
+            } else {
+                GEAR_S
+            };
+        if let Some(before) = before {
+            let found = found.clone().with(&before);
+            // Told anew only when there is more to it than a letter.
+            let known = self.gear.take().filter(|g| g.alike(&found));
+            self.gear = Some(known.map_or(found.clone(), |g| g.with(&found)));
+        }
+        self.gear_before = Some(found);
+    }
+
+    /// What to read next.
+    fn read(&self, now: f64) -> Option<Read> {
+        if !self.asked || self.busy {
+            None
+        } else if self.at.is_some() && self.rock.is_some() && now >= self.gear_at {
+            let quick = self.gear_misses.is_multiple_of(2);
+            Some(Read::Gear(if quick { Look::Quick } else { Look::Thorough }))
+        } else if now >= self.next_at {
+            let look = self.next().map_or_else(|(_, look)| look, |_| Look::Close);
+            Some(Read::Rock(look))
+        } else {
+            None
+        }
+    }
+
     /// The next place to look at, close where the panel is or was, else in one
     /// half of the HUD.
     fn next(&self) -> Result<Rect, (bool, Look)> {
@@ -238,14 +330,24 @@ impl RockWatch {
         Err(SEARCHES[turn % SEARCHES.len()])
     }
 
-    /// The part of a `width` x `height` screen to read now, when it is time to.
-    pub fn wanted(&self, now: f64, width: i32, height: i32) -> Option<Rect> {
-        if !self.asked || self.busy || now < self.next_at || width <= 0 || height <= 0 {
+    /// What to read now, when it is time to, and in which part of a `width` x
+    /// `height` screen.
+    pub fn wanted(&self, now: f64, width: i32, height: i32) -> Option<(Read, Rect)> {
+        if width <= 0 || height <= 0 {
             return None;
         }
-        let part = match self.next() {
+        let read = self.read(now)?;
+        let (middle, tenth) = (width / 2, height / 10);
+        // One half of the HUD, and a little more: in the turrets of a MOLE
+        // the panel begins left of the middle.
+        let half = |left: bool| {
+            let from = middle - if left { 9 * tenth } else { 2 * tenth };
+            (from, tenth, from + 10 * tenth, tenth + 17 * height / 20)
+        };
+        let part = match (read, self.next()) {
+            (Read::Gear(_), _) => half(true),
             // The panel moves as the head turns.
-            Ok(at) => {
+            (Read::Rock(_), Ok(at)) => {
                 let room = height / 40;
                 (
                     at.x - room,
@@ -254,19 +356,15 @@ impl RockWatch {
                     at.y + at.h + room,
                 )
             }
-            Err((left, _)) => {
-                let (middle, tenth) = (width / 2, height / 10);
-                let from = middle - if left { 9 * tenth } else { tenth };
-                (from, tenth, from + 10 * tenth, 17 * height / 20)
-            }
+            (Read::Rock(_), Err((left, _))) => half(left),
         };
         let (x0, y0) = (part.0.max(0), part.1.max(0));
         let (x1, y1) = (part.2.min(width), part.3.min(height));
-        (x1 - x0 >= 32 && y1 - y0 >= 32).then(|| Rect::new(x0, y0, x1 - x0, y1 - y0))
+        (x1 - x0 >= 32 && y1 - y0 >= 32).then(|| (read, Rect::new(x0, y0, x1 - x0, y1 - y0)))
     }
 
-    /// The picture of `region`, of a screen that is `lines` tall.
-    pub fn feed(&mut self, img: Image<u8>, region: Rect, lines: i32) {
+    /// The picture of `region`, of a screen that is `lines` tall, for `read`.
+    pub fn feed(&mut self, read: Read, img: Image<u8>, region: Rect, lines: i32) {
         if self.reader.is_none() {
             self.reader = Reader::start().ok();
         }
@@ -274,7 +372,7 @@ impl RockWatch {
             img,
             region,
             lines: lines.max(1) as usize,
-            look: self.next().map_or_else(|(_, look)| look, |_| Look::Close),
+            read,
         };
         self.busy = self
             .reader
@@ -289,6 +387,9 @@ impl RockWatch {
         self.before = None;
         self.rock = None;
         self.next_at = f64::NEG_INFINITY;
+        (self.gear_before, self.gear) = (None, None);
+        self.gear_misses = 0;
+        self.gear_at = f64::NEG_INFINITY;
     }
 }
 
@@ -430,19 +531,21 @@ mod tests {
     #[test]
     fn it_searches_the_hud_and_then_stays_with_the_panel() {
         let mut w = asked();
+        let part = |w: &RockWatch, now: f64| w.wanted(now, 5120, 1440).map(|(_, part)| part);
         let (right, left) = (
-            Rect::new(2416, 144, 1440, 1080),
-            Rect::new(1264, 144, 1440, 1080),
+            Rect::new(2272, 144, 1440, 1224),
+            Rect::new(1264, 144, 1440, 1224),
         );
         let mut now = 0.0;
         let mut seen = Vec::new();
         for _ in 0..5 {
-            seen.push((w.wanted(now, 5120, 1440).unwrap(), w.next().unwrap_err().1));
+            let (read, part) = w.wanted(now, 5120, 1440).unwrap();
+            seen.push((part, read));
             w.take(None, now);
             assert_eq!(w.wanted(now + 1.0, 5120, 1440), None, "not again at once");
             now += SEARCH_S;
         }
-        let (quick, thorough) = (Look::Quick, Look::Thorough);
+        let (quick, thorough) = (Read::Rock(Look::Quick), Read::Rock(Look::Thorough));
         let all = [
             (right, quick),
             (right, thorough),
@@ -454,9 +557,12 @@ mod tests {
         w.take(found(19.0), now);
         now += READ_S;
         let close = Rect::new(3134, 404, 402, 262);
-        assert_eq!(w.wanted(now, 5120, 1440), Some(close));
+        assert_eq!(
+            w.wanted(now, 5120, 1440),
+            Some((Read::Rock(Look::Close), close))
+        );
         // Never past the screen's edge.
-        let narrow = w.wanted(now, 3200, 500).unwrap();
+        let narrow = w.wanted(now, 3200, 500).unwrap().1;
         assert_eq!((narrow.x + narrow.w, narrow.y + narrow.h), (3200, 500));
         assert_eq!(w.wanted(now, 10, 10), None);
         w.busy = true;
@@ -470,10 +576,67 @@ mod tests {
         let mut seen = Vec::new();
         for _ in 0..4 {
             now += SEARCH_S;
-            seen.push(w.wanted(now, 5120, 1440).unwrap());
+            seen.push(part(&w, now).unwrap());
             w.take(None, now);
         }
         assert_eq!(seen, [close, right, close, right]);
+    }
+
+    #[test]
+    fn what_is_fitted_is_read_with_a_rock_and_then_rarely() {
+        let gear = |laser: &str, modules: &[&str]| {
+            Some(Gear {
+                laser: laser.into(),
+                modules: modules
+                    .iter()
+                    .map(|m| scw_ocr::gear::Module {
+                        name: (*m).to_string(),
+                        ..Default::default()
+                    })
+                    .collect(),
+            })
+        };
+        let is_gear =
+            |w: &RockWatch, now: f64| matches!(w.wanted(now, 5120, 1440), Some((Read::Gear(_), _)));
+        let mut w = asked();
+        assert!(!is_gear(&w, 0.0), "no rock yet");
+        w.take(found(3122.0), 0.0);
+        w.take(found(3122.0), 0.5);
+        assert!(is_gear(&w, 0.5));
+        w.take_gear(gear("PITMAN", &["FOCUS III"]), 1.0);
+        assert_eq!(w.gear(), None, "read once");
+        assert!(!is_gear(&w, 1.5) && is_gear(&w, 2.0));
+        // A module more: read again until two say the same.
+        w.take_gear(gear("PITMAN", &["FOCUS III", "RIEGER-C3"]), 2.0);
+        assert_eq!(w.gear(), None);
+        w.take_gear(gear("PITHAN", &["FDCUS III", "RIEGER-C3"]), 3.0);
+        assert_eq!(w.gear().map(|g| g.laser.as_str()), Some("PITHAN"));
+        assert!(!is_gear(&w, 3.0 + GEAR_AGAIN_S - 1.0) && is_gear(&w, 3.0 + GEAR_AGAIN_S));
+        // Nearly the same changes nothing.
+        w.take_gear(gear("PITMAN", &["FOCUS III", "RIEGER-C3"]), 63.0);
+        assert_eq!(w.gear().map(|g| g.laser.as_str()), Some("PITHAN"));
+
+        // In another seat it is read anew, and stays until it is.
+        for i in 0..MISSES {
+            w.take(None, 70.0 + f64::from(i));
+        }
+        assert!(!is_gear(&w, 73.0) && w.gear().is_some());
+        w.take(found(27024.0), 80.0);
+        w.take(found(27024.0), 80.5);
+        assert!(is_gear(&w, 80.5));
+        w.take_gear(gear("", &[]), 81.0);
+        w.take_gear(gear("", &[]), 82.0);
+        assert_eq!(w.gear(), gear("", &[]).as_ref(), "a pilot's seat");
+
+        // A HUD without the line is searched a few times, then slowly.
+        for i in 0..GEAR_MISSES {
+            assert!(w.gear().is_some());
+            w.take_gear(None, 150.0 + f64::from(i));
+        }
+        assert_eq!(w.gear(), None);
+        assert!(!is_gear(&w, 160.0) && is_gear(&w, 153.0 + GEAR_LATER_S));
+        w.forget();
+        assert!(!is_gear(&w, 200.0));
     }
 
     #[test]
@@ -481,7 +644,7 @@ mod tests {
         let mut w = asked();
         w.ask_at = 0.0;
         let part = Rect::new(0, 0, 200, 120);
-        w.feed(Image::new(200, 120, 3), part, 1440);
+        w.feed(Read::Rock(Look::Quick), Image::new(200, 120, 3), part, 1440);
         assert!(w.busy);
         for _ in 0..600 {
             assert_eq!(w.poll(0.5), None);

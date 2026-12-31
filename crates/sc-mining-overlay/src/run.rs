@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use scw_ocr::gear::Gear;
 use scw_ocr::panel::Rock;
 use scw_vision::mining::table::{EMBEDDED_TEXT, IRIS_TEXT, MiningTable};
 use scw_vision::signal::tracker::MiningEvent;
@@ -295,6 +296,8 @@ pub struct MiningRun {
     /// What they are told of the rock itself, when they ask for it: None
     /// while nobody does.
     pub rock: Option<Option<Rock>>,
+    /// And of what is fitted, as far as the HUD says it.
+    pub gear: Option<Gear>,
 }
 
 impl MiningRun {
@@ -328,6 +331,7 @@ impl MiningRun {
             masks: [None, None],
             share: None,
             rock: None,
+            gear: None,
         }
     }
 
@@ -357,6 +361,7 @@ impl MiningRun {
                 signal: self.tracker.locked().and_then(|l| l.value),
                 asked: self.rock.is_some(),
                 rock: self.rock.clone().flatten(),
+                gear: self.gear.clone(),
             });
         }
     }

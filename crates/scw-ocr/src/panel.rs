@@ -61,7 +61,7 @@ impl Look {
     fn lines(self) -> f64 {
         match self {
             Look::Close => 2160.0,
-            Look::Quick => 960.0,
+            Look::Quick => 1200.0,
             Look::Thorough => 1440.0,
         }
     }
@@ -76,19 +76,24 @@ const MOST_WORDS: usize = 30;
 /// A number read with less certainty than this is none.
 const LEAST_SCORE: f64 = 0.45;
 
+/// How much surer the reader must be of an eight than of what it says in its
+/// place. On screenshots a real one was 0.8 and more ahead, and
+/// a zero or a six taken for one 0.6 at most.
+const EIGHT_LEAD: f64 = 0.72;
+
 const NUMBERS: &str = "0123456789.,+-%kK";
 
 /// A box the detector found, along its middle line.
 #[derive(Clone, Copy, Debug)]
-struct Span {
-    quad: Quad,
-    left: (f64, f64),
-    right: (f64, f64),
-    height: f64,
+pub(crate) struct Span {
+    pub(crate) quad: Quad,
+    pub(crate) left: (f64, f64),
+    pub(crate) right: (f64, f64),
+    pub(crate) height: f64,
 }
 
 impl Span {
-    fn new(quad: Quad) -> Self {
+    pub(crate) fn new(quad: Quad) -> Self {
         let p = |i: usize| (f64::from(quad[i][0]), f64::from(quad[i][1]));
         let half = |a: (f64, f64), b: (f64, f64)| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
         let (a, b, c, d) = (p(0), p(1), p(2), p(3));
@@ -100,7 +105,7 @@ impl Span {
         }
     }
 
-    fn width(&self) -> f64 {
+    pub(crate) fn width(&self) -> f64 {
         (self.right.0 - self.left.0).hypot(self.right.1 - self.left.1)
     }
 
@@ -117,14 +122,20 @@ type Column = [usize; 3];
 
 /// Reads the panel.
 pub struct PanelReader {
-    ocr: Ocr,
+    pub(crate) ocr: Ocr,
     numbers: Vec<bool>,
+    no_eight: Vec<bool>,
 }
 
 impl PanelReader {
     pub fn new(ocr: Ocr) -> Self {
         let numbers = ocr.classes_of(NUMBERS);
-        Self { ocr, numbers }
+        let no_eight = ocr.classes_of(&NUMBERS.replace('8', ""));
+        Self {
+            ocr,
+            numbers,
+            no_eight,
+        }
     }
 
     /// The panel in a part of a screen that is `lines` tall.
@@ -193,26 +204,41 @@ impl PanelReader {
     }
 
     /// The numbers in the crops, each read twice, as it is and made larger:
-    /// the HUD's zero has a mark inside and is easily an eight. What isn't
-    /// the same twice is none.
+    /// the HUD's zero has a mark inside and is easily an eight, and so is a
+    /// six. What isn't the same twice is none, nor is one with an eight in
+    /// doubt.
     fn numbers(&self, crops: Vec<Image<u8>>) -> Result<Vec<String>, String> {
-        let larger = crops
+        let larger: Vec<_> = crops
             .iter()
-            .map(|c| resize_cubic_to(c, 2 * c.width, 2 * c.height));
-        let larger = self
-            .ocr
-            .recognize_classes(&larger.collect::<Vec<_>>(), Some(&self.numbers))?;
+            .map(|c| resize_cubic_to(c, 2 * c.width, 2 * c.height))
+            .collect();
         let read = self.ocr.recognize_classes(&crops, Some(&self.numbers))?;
-        let both = read.into_iter().zip(larger);
-        Ok(both
+        let again = self.ocr.recognize_classes(&larger, Some(&self.numbers))?;
+        let mut out: Vec<String> = read
+            .iter()
+            .zip(&again)
             .map(|((a, sure), (b, _))| {
-                if a == b && sure >= LEAST_SCORE {
-                    a
+                if a == b && *sure >= LEAST_SCORE {
+                    a.clone()
                 } else {
                     String::new()
                 }
             })
-            .collect())
+            .collect();
+        let eights: Vec<usize> = (0..out.len()).filter(|i| out[*i].contains('8')).collect();
+        if eights.is_empty() {
+            return Ok(out);
+        }
+        for (crops, read) in [(&crops, &read), (&larger, &again)] {
+            let crops: Vec<_> = eights.iter().map(|i| crops[*i].clone()).collect();
+            let other = self.ocr.recognize_classes(&crops, Some(&self.no_eight))?;
+            for (i, other) in eights.iter().zip(other) {
+                if doubtful(&read[*i], &other) {
+                    out[*i].clear();
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Where the three labels are among the boxes.
@@ -237,7 +263,12 @@ impl PanelReader {
     }
 
     /// The boxes with text in them, in the image's own pixels.
-    fn spans(&self, img: &Image<u8>, lines: usize, look: Look) -> Result<Vec<Span>, String> {
+    pub(crate) fn spans(
+        &self,
+        img: &Image<u8>,
+        lines: usize,
+        look: Look,
+    ) -> Result<Vec<Span>, String> {
         let scale = look.lines() / lines.max(1) as f64;
         let size = |n: usize| (n as f64 * scale).round() as usize;
         let (w, h) = (size(img.width), size(img.height));
@@ -262,6 +293,15 @@ impl PanelReader {
         };
         Ok(quads.into_iter().map(Span::new).collect())
     }
+}
+
+/// Whether the eight in a number may be another digit, from the number and
+/// what is read, and how surely, when none may be an eight. A score is the
+/// mean of the letters' own.
+fn doubtful(read: &(String, f64), other: &(String, f64)) -> bool {
+    let letters = read.0.chars().count();
+    // Without the eight there is nothing in its place: it is one.
+    letters == other.0.chars().count() && (read.1 - other.1) * (letters as f64) < EIGHT_LEAD
 }
 
 /// The part `at` of an image, which is inside it.
@@ -683,6 +723,19 @@ mod tests {
         ] {
             assert_eq!(known(read.to_string()), is, "{read}");
         }
+    }
+
+    #[test]
+    fn an_eight_must_be_sure() {
+        let is = |text: &str, sure: f64, other: &str, less: f64| {
+            doubtful(&(text.into(), sure), &(other.into(), less))
+        };
+        // As the reader said them of "581.46", "67%" and "0%".
+        assert!(!is("581.46", 0.69, "561.46", 0.55));
+        assert!(!is("581.46", 0.84, "51.46", 0.81));
+        assert!(is("87%", 0.63, "67%", 0.53));
+        assert!(is("87%", 0.72, "67%", 0.49));
+        assert!(is("8%", 0.61, "0%", 0.31));
     }
 
     #[test]

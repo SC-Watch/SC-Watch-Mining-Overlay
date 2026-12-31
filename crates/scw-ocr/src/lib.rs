@@ -10,6 +10,7 @@
 
 pub mod det;
 pub mod fill;
+pub mod gear;
 pub mod geom;
 pub mod panel;
 pub mod rec;

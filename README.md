@@ -54,14 +54,15 @@ the number, the time and this program's name, and goes when the overlay is
 paused; nothing is sent anywhere. Any other program may read it: see
 [`share.rs`](crates/sc-mining-overlay/src/share.rs).
 
-**Can I break it?** While SC Watch MFD 0.9.0 or later runs and you sit in a
+**Can I break it?** While SC Watch MFD 0.10.0 or later runs and you sit in a
 mining ship, the overlay also reads the mining HUD's RESULTS panel and puts
 the rock's name, mass, resistance, instability and the game's own verdict in
-that file, so the MFD works out by itself whether your laser breaks it. The
-MFD asks for it with a file of its own beside it (`ask.json`). Without the
+that file, and with them the laser and modules the HUD names, so the MFD
+works out by itself whether your laser breaks the rock. The MFD asks for it with a file of its own beside it (`ask.json`). Without the
 MFD none of this runs, and its models aren't even loaded: the overlay is the
-light label it always was. So far it knows the Golem's panel; other ships
-may have theirs elsewhere or drawn differently.
+light label it always was. It was tried with the Golem's HUD and the MOLE's,
+in the pilot's seat and in a turret; other ships may draw theirs
+differently. At the pilot's seat of a MOLE the HUD names no laser.
 
 **From 0.2:** IRIS 2.4 reads the signal differently - from the map pin in
 front of its number, not the box's corners - and sets how often it reads by

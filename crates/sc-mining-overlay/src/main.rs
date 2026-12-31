@@ -335,12 +335,13 @@ fn run(args: &[String]) -> i32 {
                 println!("  {msg}");
             }
             m.rock = rock.asked().then(|| rock.rock().cloned());
+            m.gear = rock.gear().cloned();
             if let Some((w, h)) = m.size
-                && let Some(r) = rock.wanted(t, w, h)
+                && let Some((read, r)) = rock.wanted(t, w, h)
                 && let Some(part) =
                     checked(src.grab_region(r.x as usize, r.y as usize, r.w as usize, r.h as usize))
             {
-                rock.feed(part, r, h);
+                rock.feed(read, part, r, h);
             }
         }
         if m.due(t) {

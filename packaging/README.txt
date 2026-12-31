@@ -81,12 +81,13 @@ ON ANOTHER SCREEN
   (github.com/SC-Watch/sc-watch-mfd) reads it there and shows what is in
   the rock on its MINING page. Nothing is sent anywhere.
 
-  While SC Watch MFD 0.9.0 or later runs and you sit in a mining ship, the
+  While SC Watch MFD 0.10.0 or later runs and you sit in a mining ship, the
   overlay also reads the mining HUD's RESULTS panel (the rock's name, mass,
-  resistance and instability) and writes it there too, so the MFD can say by
-  itself whether your laser breaks the rock. Without the MFD it doesn't.
-  There is nothing to set. So far it knows the Golem's panel; in other
-  ships the MFD may still need the numbers typed in.
+  resistance and instability) and the laser and modules the HUD names, and
+  writes them there too, so the MFD can say by itself whether your laser
+  breaks the rock. Without the MFD it doesn't. There is nothing to set. It
+  was tried in the Golem and the MOLE; in other ships the MFD may still need
+  the numbers typed in.
 
 WHERE IT COMES FROM
 
