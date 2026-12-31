@@ -22,10 +22,12 @@
 //! name, as at the pilot's seat of a MOLE:
 //!
 //!   "gear":{"laser":"PITMAN",
-//!           "modules":[{"name":"FOCUS III","power":-5,"window":40}]}
+//!           "modules":[{"name":"FOCUS III","power":-5,"window":40}],
+//!           "at":1798400000000}
 //!
 //! A module's numbers are what the HUD says it changes, in percent, null
-//! where that was not read.
+//! where that was not read. Its own `at` is when the HUD said so: it stays
+//! until something else is read, and the player may have changed seats since.
 //!
 //! It asks with a file beside this one, ask.json, written every few seconds
 //! while it wants the rock:
@@ -58,7 +60,8 @@ pub struct Scan {
     /// Another program asks for the rock.
     pub asked: bool,
     pub rock: Option<Rock>,
-    pub gear: Option<Gear>,
+    /// What is fitted, and when the HUD said so, in Unix milliseconds.
+    pub gear: Option<(Gear, i64)>,
 }
 
 /// Where other programs look for the number.
@@ -110,7 +113,7 @@ impl Share {
             (Some(rock), true) => format!(",\"rock\":{}", json(rock)),
         };
         let gear = match &scan.gear {
-            Some(gear) if scan.asked => format!(",\"gear\":{}", gear_json(gear)),
+            Some((gear, at)) if scan.asked => format!(",\"gear\":{}", gear_json(gear, *at)),
             _ => String::new(),
         };
         let text = format!(
@@ -152,7 +155,7 @@ fn json(rock: &Rock) -> String {
     )
 }
 
-fn gear_json(gear: &Gear) -> String {
+fn gear_json(gear: &Gear, at: i64) -> String {
     let or_null = |n: Option<f64>| n.map_or("null".to_string(), |n| n.to_string());
     let modules: Vec<_> = gear
         .modules
@@ -167,7 +170,7 @@ fn gear_json(gear: &Gear) -> String {
         })
         .collect();
     format!(
-        "{{\"laser\":\"{}\",\"modules\":[{}]}}",
+        "{{\"laser\":\"{}\",\"modules\":[{}],\"at\":{at}}}",
         gear.laser,
         modules.join(",")
     )
@@ -226,18 +229,19 @@ mod tests {
                     \"instability_change\":35,\"verdict\":\"EASY\"}}\n";
         assert!(text.ends_with(rock), "{text}");
         assert!(text.contains("\"signal\":3170,"), "{text}");
-        scan.gear = Some(Gear {
+        let fitted = Gear {
             laser: "HELIX II".into(),
             modules: vec![Module {
                 name: "FOCUS III".into(),
                 power: Some(-5.0),
                 window: None,
             }],
-        });
-        let gear = ",\"gear\":{\"laser\":\"HELIX II\",\"modules\":[{\"name\":\"FOCUS III\",\"power\":-5,\"window\":null}]}}\n";
+        };
+        scan.gear = Some((fitted, 1234));
+        let gear = ",\"gear\":{\"laser\":\"HELIX II\",\"modules\":[{\"name\":\"FOCUS III\",\"power\":-5,\"window\":null}],\"at\":1234}}\n";
         assert!(told(&scan).ends_with(gear));
-        scan.gear = Some(Gear::default());
-        assert!(told(&scan).ends_with(",\"gear\":{\"laser\":\"\",\"modules\":[]}}\n"));
+        scan.gear = Some((Gear::default(), 5));
+        assert!(told(&scan).ends_with(",\"gear\":{\"laser\":\"\",\"modules\":[],\"at\":5}}\n"));
         scan.asked = false;
         assert!(!told(&scan).contains("gear"));
         drop(share);

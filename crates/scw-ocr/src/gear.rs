@@ -42,35 +42,57 @@ pub struct Module {
 }
 
 impl Gear {
-    /// Two reads of the same lines: a letter or two apart, a stroke of a
-    /// "III" or a number missed in one of them.
-    pub fn alike(&self, other: &Gear) -> bool {
-        let near = |a: &str, b: &str| {
-            let wrong = a.chars().zip(b.chars()).filter(|(a, b)| a != b).count();
-            a.len() == b.len() && wrong <= 2
+    /// What two reads of the same lines say together, None when they say
+    /// different things. A letter or two may be read otherwise. A stroke of
+    /// a "III", a number or a whole module may be missed in one of them, but
+    /// none is ever made up, so the read with more of it is right.
+    pub fn joined(&self, other: &Gear) -> Option<Gear> {
+        let (more, less) = if self.modules.len() < other.modules.len() {
+            (other, self)
+        } else {
+            (self, other)
         };
-        let one_stroke = |text: &str| text.replace("III", "I").replace("II", "I");
-        let same = |a: &str, b: &str| {
-            let (a, b) = (plain(a), plain(b));
-            near(&a, &b) || near(&one_stroke(&a), &one_stroke(&b))
-        };
-        let agree = |a: Option<f64>, b: Option<f64>| a.is_none() || b.is_none() || a == b;
-        let modules = self.modules.iter().zip(&other.modules);
-        same(&self.laser, &other.laser)
-            && self.modules.len() == other.modules.len()
-            && modules.into_iter().all(|(a, b)| {
-                same(&a.name, &b.name) && agree(a.power, b.power) && agree(a.window, b.window)
+        let laser = same_name(&more.laser, &less.laser)?;
+        let mut left = less.modules.iter().peekable();
+        let modules = more
+            .modules
+            .iter()
+            .map(|m| {
+                let both = left.peek().and_then(|l| m.joined(l));
+                if both.is_some() {
+                    left.next();
+                }
+                both.unwrap_or_else(|| m.clone())
             })
+            .collect();
+        left.next().is_none().then_some(Gear { laser, modules })
     }
+}
 
-    /// The same with the numbers another read of it has.
-    pub fn with(mut self, other: &Gear) -> Gear {
-        for (a, b) in self.modules.iter_mut().zip(&other.modules) {
-            a.power = a.power.or(b.power);
-            a.window = a.window.or(b.window);
-        }
-        self
+impl Module {
+    fn joined(&self, other: &Module) -> Option<Module> {
+        let one = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (Some(a), Some(b)) => (a == b).then_some(Some(a)),
+            _ => Some(a.or(b)),
+        };
+        Some(Module {
+            name: same_name(&self.name, &other.name)?,
+            power: one(self.power, other.power)?,
+            window: one(self.window, other.window)?,
+        })
     }
+}
+
+/// Two reads of one name: the one with more strokes, else the first.
+fn same_name(a: &str, b: &str) -> Option<String> {
+    let near = |a: &str, b: &str| {
+        let wrong = a.chars().zip(b.chars()).filter(|(a, b)| a != b).count();
+        a.len() == b.len() && wrong <= 2
+    };
+    let one_stroke = |text: &str| text.replace("III", "I").replace("II", "I");
+    let (x, y) = (plain(a), plain(b));
+    (near(&x, &y) || near(&one_stroke(&x), &one_stroke(&y)))
+        .then(|| if y.len() > x.len() { b } else { a }.to_string())
 }
 
 /// The lines read, and where in the image they are.
@@ -454,35 +476,62 @@ mod tests {
     }
 
     #[test]
-    fn two_reads_may_be_a_letter_or_two_apart() {
+    fn two_reads_say_more_than_one() {
         let gear = |laser: &str, modules: &[&str]| Gear {
             laser: laser.into(),
             modules: modules.iter().map(|m| module(m, None)).collect(),
         };
         let one = gear("PITMAN", &["FOCUS III", "RIEGER-C3"]);
-        assert!(one.alike(&gear("PITHAN", &["FDCUS AII", "RTEGER-C3"])));
-        assert!(
-            !one.alike(&gear("PITMAN", &["FOCUS III"])),
-            "one was missed"
+        let near = gear("PITHAN", &["FDCUS AII", "RTEGER-C3"]);
+        assert_eq!(one.joined(&near).as_ref(), Some(&one), "a letter or two");
+        assert_eq!(
+            gear("HELIX I", &["FOCUS II"]).joined(&gear("HELIX II", &["FOCUS III"])),
+            Some(gear("HELIX II", &["FOCUS III"])),
+            "a stroke"
         );
-        assert!(!one.alike(&gear("PITMAN", &["TORRENT III", "RIEGER-C3"])));
-        assert!(!one.alike(&gear("", &[])));
-        assert!(gear("", &[]).alike(&Gear::default()));
+        for other in [
+            gear("PITMAN", &["TORRENT III", "RIEGER-C3"]),
+            gear("PITMAN", &["VAUX"]),
+            gear("", &[]),
+        ] {
+            assert_eq!(one.joined(&other), None);
+            assert_eq!(other.joined(&one), None);
+        }
+        assert_eq!(
+            gear("", &[]).joined(&Gear::default()),
+            Some(Gear::default())
+        );
+
+        // A module that one of them missed, wherever it is.
+        let three = gear("HELIX II", &["RIEGER-C3", "RIEGER-C3", "FOCUS III"]);
+        for less in [
+            &["RIEGER-C3", "FOCUS III"][..],
+            &["RIEGER-C3", "RIEGER-C3"],
+            &["FOCUS III"],
+            &[],
+        ] {
+            let less = gear("HELIX II", less);
+            assert_eq!(less.joined(&three).as_ref(), Some(&three));
+            assert_eq!(three.joined(&less).as_ref(), Some(&three));
+        }
+        assert_eq!(
+            three.joined(&gear("HELIX II", &["FOCUS III", "RIEGER-C3"])),
+            None,
+            "another order"
+        );
 
         // The number tells whether it is another module, once it was read.
-        let mut focus = gear("PITMAN", &["FOCUS II", "RIEGER-C3"]);
-        assert!(one.alike(&focus));
-        let mut more = one.clone();
-        more.modules[0].power = Some(-5.0);
-        assert!(more.alike(&focus));
-        focus.modules[0].window = Some(37.0);
-        let both = more.clone().with(&focus);
+        let mut a = one.clone();
+        a.modules[0].power = Some(-5.0);
+        let mut b = one.clone();
+        b.modules[0].window = Some(37.0);
+        let both = a.joined(&b).expect("the same");
         assert_eq!(
             (both.modules[0].power, both.modules[0].window),
             (Some(-5.0), Some(37.0))
         );
-        focus.modules[0].power = Some(-10.0);
-        assert!(!more.alike(&focus));
+        b.modules[0].power = Some(-10.0);
+        assert_eq!(a.joined(&b), None);
     }
 
     #[test]

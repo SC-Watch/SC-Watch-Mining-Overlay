@@ -39,9 +39,12 @@ const AGAIN_S: f64 = 1.5;
 /// And once it has said the same this many times.
 const STEADY: u32 = 5;
 const STEADY_S: f64 = 3.0;
-/// Between two looks at what is fitted until they say the same, and after.
+/// Between two looks at what is fitted at first, and after.
 const GEAR_S: f64 = 1.0;
 const GEAR_AGAIN_S: f64 = 60.0;
+/// So many looks, one after the other, before it is only looked at now and
+/// then: one alone may miss a module.
+const GEAR_LOOKS: u32 = 4;
 /// Without a line that names a laser, or where the HUD says it has none to
 /// name: the search goes on slowly after so many.
 const GEAR_MISSES: u32 = 4;
@@ -143,8 +146,13 @@ pub struct RockWatch {
     before: Option<Rock>,
     rock: Option<Rock>,
     /// The same for what is fitted, and how often in a row it wasn't there.
-    gear_before: Option<Gear>,
-    gear: Option<Gear>,
+    /// Each with the time of its picture, in Unix milliseconds.
+    gear_before: Option<(Gear, i64)>,
+    gear: Option<(Gear, i64)>,
+    /// Looks in a row that said the same since the panel is there.
+    gear_looks: u32,
+    /// When the picture was taken that is read now.
+    gear_fed: i64,
     gear_misses: u32,
     gear_at: f64,
     /// Said once.
@@ -170,6 +178,8 @@ impl RockWatch {
             rock: None,
             gear_before: None,
             gear: None,
+            gear_looks: 0,
+            gear_fed: 0,
             gear_misses: 0,
             gear_at: f64::NEG_INFINITY,
             problem: None,
@@ -186,8 +196,9 @@ impl RockWatch {
         self.rock.as_ref()
     }
 
-    /// What the HUD says is fitted, once it was read twice.
-    pub fn gear(&self) -> Option<&Gear> {
+    /// What the HUD says is fitted, once it was read twice, and when it said
+    /// so first of the two: the player may sit somewhere else since.
+    pub fn gear(&self) -> Option<&(Gear, i64)> {
         self.gear.as_ref()
     }
 
@@ -248,7 +259,7 @@ impl RockWatch {
                 self.rock = None;
                 // The player may sit somewhere else when it is back.
                 self.gear_before = None;
-                self.gear_misses = 0;
+                (self.gear_looks, self.gear_misses) = (0, 0);
                 self.gear_at = f64::NEG_INFINITY;
             }
             if self.at.is_none() {
@@ -274,33 +285,35 @@ impl RockWatch {
         self.before = Some(found.rock);
     }
 
-    /// Reads differ by a letter now and then, so nearly the same is the same.
+    /// It counts once two reads agree, and grows with what later ones add.
     fn take_gear(&mut self, found: Option<Gear>, now: f64) {
         let Some(found) = found else {
-            self.gear_before = None;
             self.gear_misses += 1;
             let given_up = self.gear_misses >= GEAR_MISSES;
             if given_up {
-                self.gear = None;
+                (self.gear_before, self.gear) = (None, None);
+                self.gear_looks = 0;
             }
             self.gear_at = now + if given_up { GEAR_LATER_S } else { GEAR_S };
             return;
         };
         self.gear_misses = 0;
-        let before = self.gear_before.take().filter(|b| b.alike(&found));
-        self.gear_at = now
-            + if before.is_some() {
-                GEAR_AGAIN_S
-            } else {
-                GEAR_S
-            };
-        if let Some(before) = before {
-            let found = found.clone().with(&before);
-            // Told anew only when there is more to it than a letter.
-            let known = self.gear.take().filter(|g| g.alike(&found));
-            self.gear = Some(known.map_or(found.clone(), |g| g.with(&found)));
+        let before = self.gear_before.take();
+        let both = before.and_then(|(before, at)| Some((before.joined(&found)?, at)));
+        if let Some((both, at)) = both {
+            self.gear_looks += 1;
+            self.gear = Some((both.clone(), at));
+            self.gear_before = Some((both, self.gear_fed));
+        } else {
+            self.gear_looks = 1;
+            self.gear_before = Some((found, self.gear_fed));
         }
-        self.gear_before = Some(found);
+        let again = if self.gear_looks < GEAR_LOOKS {
+            GEAR_S
+        } else {
+            GEAR_AGAIN_S
+        };
+        self.gear_at = now + again;
     }
 
     /// What to read next.
@@ -308,7 +321,8 @@ impl RockWatch {
         if !self.asked || self.busy {
             None
         } else if self.at.is_some() && self.rock.is_some() && now >= self.gear_at {
-            let quick = self.gear_misses.is_multiple_of(2);
+            // Each look sees what the other may miss.
+            let quick = (self.gear_misses + self.gear_looks).is_multiple_of(2);
             Some(Read::Gear(if quick { Look::Quick } else { Look::Thorough }))
         } else if now >= self.next_at {
             let look = self.next().map_or_else(|(_, look)| look, |_| Look::Close);
@@ -368,6 +382,9 @@ impl RockWatch {
         if self.reader.is_none() {
             self.reader = Reader::start().ok();
         }
+        if matches!(read, Read::Gear(_)) {
+            self.gear_fed = unix_ms();
+        }
         let job = Job {
             img,
             region,
@@ -388,7 +405,7 @@ impl RockWatch {
         self.rock = None;
         self.next_at = f64::NEG_INFINITY;
         (self.gear_before, self.gear) = (None, None);
-        self.gear_misses = 0;
+        (self.gear_looks, self.gear_misses) = (0, 0);
         self.gear_at = f64::NEG_INFINITY;
     }
 }
@@ -596,6 +613,7 @@ mod tests {
                     .collect(),
             })
         };
+        let laser = |w: &RockWatch| w.gear().map(|g| (g.0.laser.clone(), g.1));
         let is_gear =
             |w: &RockWatch, now: f64| matches!(w.wanted(now, 5120, 1440), Some((Read::Gear(_), _)));
         let mut w = asked();
@@ -603,18 +621,26 @@ mod tests {
         w.take(found(3122.0), 0.0);
         w.take(found(3122.0), 0.5);
         assert!(is_gear(&w, 0.5));
+        w.gear_fed = 1000;
         w.take_gear(gear("PITMAN", &["FOCUS III"]), 1.0);
         assert_eq!(w.gear(), None, "read once");
         assert!(!is_gear(&w, 1.5) && is_gear(&w, 2.0));
-        // A module more: read again until two say the same.
-        w.take_gear(gear("PITMAN", &["FOCUS III", "RIEGER-C3"]), 2.0);
-        assert_eq!(w.gear(), None);
-        w.take_gear(gear("PITHAN", &["FDCUS III", "RIEGER-C3"]), 3.0);
-        assert_eq!(w.gear().map(|g| g.laser.as_str()), Some("PITHAN"));
-        assert!(!is_gear(&w, 3.0 + GEAR_AGAIN_S - 1.0) && is_gear(&w, 3.0 + GEAR_AGAIN_S));
-        // Nearly the same changes nothing.
-        w.take_gear(gear("PITMAN", &["FOCUS III", "RIEGER-C3"]), 63.0);
-        assert_eq!(w.gear().map(|g| g.laser.as_str()), Some("PITHAN"));
+        // One look may miss a module, the next one sees it.
+        w.gear_fed = 2000;
+        w.take_gear(gear("PITHAN", &["FDCUS III", "RIEGER-C3"]), 2.0);
+        assert_eq!(laser(&w), Some(("PITHAN".into(), 1000)), "the first time");
+        w.take_gear(gear("PITMAN", &["FOCUS III"]), 3.0);
+        assert_eq!(w.gear().map(|g| g.0.modules.len()), Some(2));
+        assert!(!is_gear(&w, 3.5) && is_gear(&w, 4.0));
+        w.take_gear(gear("PITMAN", &["RIEGER-C3"]), 4.0);
+        assert_eq!(w.gear().map(|g| g.0.modules.len()), Some(2));
+        assert!(!is_gear(&w, 3.0 + GEAR_AGAIN_S) && is_gear(&w, 4.0 + GEAR_AGAIN_S));
+        // Another one counts once it was read twice.
+        w.take_gear(gear("PITMAN", &["TORRENT"]), 64.0);
+        assert_eq!(w.gear().map(|g| g.0.modules.len()), Some(2));
+        assert!(is_gear(&w, 65.0));
+        w.take_gear(gear("PITMAN", &["TORRENT"]), 65.0);
+        assert_eq!(w.gear().map(|g| g.0.modules.len()), Some(1));
 
         // In another seat it is read anew, and stays until it is.
         for i in 0..MISSES {
@@ -624,9 +650,10 @@ mod tests {
         w.take(found(27024.0), 80.0);
         w.take(found(27024.0), 80.5);
         assert!(is_gear(&w, 80.5));
+        w.gear_fed = 81_000;
         w.take_gear(gear("", &[]), 81.0);
         w.take_gear(gear("", &[]), 82.0);
-        assert_eq!(w.gear(), gear("", &[]).as_ref(), "a pilot's seat");
+        assert_eq!(laser(&w), Some((String::new(), 81_000)), "a pilot's seat");
 
         // A HUD without the line is searched a few times, then slowly.
         for i in 0..GEAR_MISSES {

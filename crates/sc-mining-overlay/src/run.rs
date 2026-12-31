@@ -296,8 +296,8 @@ pub struct MiningRun {
     /// What they are told of the rock itself, when they ask for it: None
     /// while nobody does.
     pub rock: Option<Option<Rock>>,
-    /// And of what is fitted, as far as the HUD says it.
-    pub gear: Option<Gear>,
+    /// And of what is fitted, as far as the HUD says it, and when it did.
+    pub gear: Option<(Gear, i64)>,
 }
 
 impl MiningRun {
