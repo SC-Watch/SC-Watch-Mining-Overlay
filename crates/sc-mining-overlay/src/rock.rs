@@ -11,8 +11,8 @@
 //! The reader has a thread of its own, so the label over the rock does not
 //! wait for it. What it reads counts once it has read the same twice.
 //!
-//! Beside the rock it reads what the HUD says is fitted ([`scw_ocr::gear`]):
-//! once a rock is on the panel, and again only a minute later, or with the
+//! When it wants the "laser" too, it also reads what the HUD says is fitted
+//! ([`scw_ocr::gear`]): once a rock is on the panel, and again only a minute later, or with the
 //! next rock after the panel was gone, as in another seat.
 
 use std::path::{Path, PathBuf};
@@ -128,6 +128,8 @@ impl Reader {
 pub struct RockWatch {
     ask: Option<PathBuf>,
     asked: bool,
+    /// What is fitted is asked for too.
+    asked_gear: bool,
     ask_at: f64,
     reader: Option<Reader>,
     /// A picture is being read.
@@ -165,6 +167,7 @@ impl RockWatch {
         Self {
             ask,
             asked: false,
+            asked_gear: false,
             ask_at: f64::NEG_INFINITY,
             reader: None,
             busy: false,
@@ -208,10 +211,14 @@ impl RockWatch {
         let mut say = None;
         if now - self.ask_at >= ASK_S {
             self.ask_at = now;
-            let asked = self
+            let (asked, gear) = self
                 .ask
                 .as_deref()
-                .is_some_and(|f| wants_rock(f, unix_ms()));
+                .map_or((false, false), |f| wanted_by(f, unix_ms()));
+            if gear != self.asked_gear {
+                self.asked_gear = gear;
+                self.forget_gear();
+            }
             if asked != self.asked {
                 self.asked = asked;
                 self.forget();
@@ -237,7 +244,7 @@ impl RockWatch {
         self.busy = false;
         match answer {
             Ok(Seen::Rock(found)) if self.asked => self.take(found, now),
-            Ok(Seen::Gear(found)) if self.asked => self.take_gear(found.map(|f| f.gear), now),
+            Ok(Seen::Gear(found)) if self.asked_gear => self.take_gear(found.map(|f| f.gear), now),
             Ok(_) => {}
             Err(e) => {
                 self.next_at = now + 10.0 * SEARCH_S;
@@ -320,7 +327,8 @@ impl RockWatch {
     fn read(&self, now: f64) -> Option<Read> {
         if !self.asked || self.busy {
             None
-        } else if self.at.is_some() && self.rock.is_some() && now >= self.gear_at {
+        } else if self.asked_gear && self.at.is_some() && self.rock.is_some() && now >= self.gear_at
+        {
             // Each look sees what the other may miss.
             let quick = (self.gear_misses + self.gear_looks).is_multiple_of(2);
             Some(Read::Gear(if quick { Look::Quick } else { Look::Thorough }))
@@ -404,6 +412,10 @@ impl RockWatch {
         self.before = None;
         self.rock = None;
         self.next_at = f64::NEG_INFINITY;
+        self.forget_gear();
+    }
+
+    fn forget_gear(&mut self) {
         (self.gear_before, self.gear) = (None, None);
         (self.gear_looks, self.gear_misses) = (0, 0);
         self.gear_at = f64::NEG_INFINITY;
@@ -424,26 +436,32 @@ fn unix_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Whether the file asks for the rock, and was written just now.
-fn wants_rock(file: &Path, now: i64) -> bool {
-    std::fs::metadata(file).is_ok_and(|m| m.len() <= MOST_BYTES)
-        && std::fs::read_to_string(file).is_ok_and(|text| asks(&text, now))
+/// Whether the file asks for the rock, and for what is fitted beside it, and
+/// was written just now.
+fn wanted_by(file: &Path, now: i64) -> (bool, bool) {
+    if !std::fs::metadata(file).is_ok_and(|m| m.len() <= MOST_BYTES) {
+        return (false, false);
+    }
+    std::fs::read_to_string(file).map_or((false, false), |text| asks(&text, now))
 }
 
 /// The little of the file that matters, whatever its spaces.
-fn asks(text: &str, now: i64) -> bool {
+fn asks(text: &str, now: i64) -> (bool, bool) {
     let text: String = text.split_whitespace().collect();
     let after = |key: &str| {
         let rest = text.split_once(key)?.1;
         let end = rest.find(|c: char| !c.is_ascii_digit());
         rest[..end.unwrap_or(rest.len())].parse::<i64>().ok()
     };
-    let wants = text
+    let list = text
         .split_once("\"wants\":[")
-        .and_then(|(_, rest)| rest.split_once(']'));
-    after("\"format\":") == Some(1)
-        && wants.is_some_and(|(list, _)| list.split(',').any(|w| w == "\"rock\""))
-        && after("\"at\":").is_some_and(|at| (now - at).abs() <= LATE_MS)
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map_or("", |(list, _)| list);
+    let wants = |what: &str| list.split(',').any(|w| w == what);
+    let rock = after("\"format\":") == Some(1)
+        && wants("\"rock\"")
+        && after("\"at\":").is_some_and(|at| (now - at).abs() <= LATE_MS);
+    (rock, rock && wants("\"laser\""))
 }
 
 #[cfg(test)]
@@ -474,6 +492,7 @@ mod tests {
     fn asked() -> RockWatch {
         RockWatch {
             asked: true,
+            asked_gear: true,
             ..RockWatch::new(None)
         }
     }
@@ -486,16 +505,22 @@ mod tests {
                 NOW - ago
             )
         };
-        assert!(asks(&file("\"rock\"", 100), NOW));
-        assert!(asks(&file("\"cargo\", \"rock\"", 11_000), NOW));
-        assert!(!asks(&file("\"rock\"", 13_000), NOW), "it has stopped");
-        assert!(!asks(&file("\"rock\"", -13_000), NOW), "the clock was set");
-        assert!(!asks(&file("", 100), NOW));
-        assert!(!asks(&file("\"rocket\"", 100), NOW));
+        let (rock, nothing) = ((true, false), (false, false));
+        assert_eq!(asks(&file("\"rock\"", 100), NOW), rock);
+        assert_eq!(asks(&file("\"cargo\", \"rock\"", 11_000), NOW), rock);
+        assert_eq!(asks(&file("\"rock\", \"laser\"", 100), NOW), (true, true));
+        let laser = file("\"laser\"", 100);
+        assert_eq!(asks(&laser, NOW), nothing, "it is read beside a rock");
+        let stopped = file("\"rock\", \"laser\"", 13_000);
+        assert_eq!(asks(&stopped, NOW), nothing);
+        let clock_set = file("\"rock\"", -13_000);
+        assert_eq!(asks(&clock_set, NOW), nothing);
+        assert_eq!(asks(&file("", 100), NOW), nothing);
+        assert_eq!(asks(&file("\"rocket\"", 100), NOW), nothing);
         let other = file("\"rock\"", 100).replace("\"format\":1", "\"format\":12");
-        assert!(!asks(&other, NOW));
+        assert_eq!(asks(&other, NOW), nothing);
         for bad in ["", "{}", "\"at\":", "\"wants\":[\"rock\""] {
-            assert!(!asks(bad, NOW), "{bad}");
+            assert_eq!(asks(bad, NOW), nothing, "{bad}");
         }
 
         let dir = std::env::temp_dir().join(format!("scmo-ask-{}", std::process::id()));
@@ -507,7 +532,7 @@ mod tests {
         let text = file("\"rock\"", NOW - unix_ms());
         std::fs::write(&ask, text).unwrap();
         assert_eq!(w.poll(0.5), None, "looked at once a second");
-        assert!(w.poll(1.0).is_some() && w.asked());
+        assert!(w.poll(1.0).is_some() && w.asked() && !w.asked_gear);
         assert!(w.wanted(1.0, 5120, 1440).is_some());
         assert!(w.reader.is_none(), "not loaded before there is a picture");
         std::fs::remove_file(&ask).unwrap();

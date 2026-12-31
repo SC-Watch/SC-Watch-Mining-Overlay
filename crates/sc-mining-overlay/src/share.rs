@@ -17,9 +17,9 @@
 //!           "resistance_change":24,"instability":164.12,
 //!           "instability_change":34,"verdict":"IMPOSSIBLE"}
 //!
-//! And beside it, once it was read, what the HUD says is fitted, as it is
-//! read: a letter may be wrong. The laser is empty where the HUD has none to
-//! name, as at the pilot's seat of a MOLE:
+//! And beside it, when that is wanted too and once it was read, what the HUD
+//! says is fitted, as it is read: a letter may be wrong. The laser is empty
+//! where the HUD has none to name, as at the pilot's seat of a MOLE:
 //!
 //!   "gear":{"laser":"PITMAN",
 //!           "modules":[{"name":"FOCUS III","power":-5,"window":40}],
@@ -30,9 +30,9 @@
 //! until something else is read, and the player may have changed seats since.
 //!
 //! It asks with a file beside this one, ask.json, written every few seconds
-//! while it wants the rock:
+//! while it wants the rock, and "laser" beside it for what is fitted:
 //!
-//!   {"format":1,"program":"SC Watch MFD","wants":["rock"],"at":1798400000000}
+//!   {"format":1,"program":"SC Watch MFD","wants":["rock","laser"],"at":1798400000000}
 //!
 //! `signal` is null while there is no number, `at` in Unix milliseconds. The
 //! file holds nothing else, nothing is sent anywhere, and a program that

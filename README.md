@@ -57,12 +57,13 @@ paused; nothing is sent anywhere. Any other program may read it: see
 **Can I break it?** While SC Watch MFD 0.10.0 or later runs and you sit in a
 mining ship, the overlay also reads the mining HUD's RESULTS panel and puts
 the rock's name, mass, resistance, instability and the game's own verdict in
-that file, and with them the laser and modules the HUD names, so the MFD
-works out by itself whether your laser breaks the rock. The MFD asks for it with a file of its own beside it (`ask.json`). Without the
-MFD none of this runs, and its models aren't even loaded: the overlay is the
-light label it always was. It was tried with the Golem's HUD and the MOLE's,
-in the pilot's seat and in a turret; other ships may draw theirs
-differently. At the pilot's seat of a MOLE the HUD names no laser.
+that file, and in ships with one laser also the laser and modules the HUD
+names, so the MFD works out by itself whether your laser breaks the rock.
+The MFD asks for it with a file of its own beside it (`ask.json`). Without
+the MFD none of this runs, and its models aren't even loaded: the overlay is
+the light label it always was. It was tried with the Golem's HUD and the
+MOLE's, in the pilot's seat and in a turret; other ships may draw theirs
+differently.
 
 **From 0.2:** IRIS 2.4 reads the signal differently - from the map pin in
 front of its number, not the box's corners - and sets how often it reads by
