@@ -186,7 +186,7 @@ impl PanelReader {
                 resistance_change,
                 instability: decimals(&instability),
                 instability_change,
-                verdict: tidy(&verdict),
+                verdict: known(tidy(&verdict)),
             },
             at: layout.area(img),
         }))
@@ -548,11 +548,26 @@ fn percent(line: &[Number]) -> Option<(f64, Option<f64>)> {
     (last.value <= 100.0).then_some((last.value, change))
 }
 
-/// A name or a word as the HUD writes it: capitals.
+/// A name or a word as the HUD writes it: capitals, and a gap before a
+/// bracket, which isn't always read.
 fn tidy(text: &str) -> String {
     let kept = |c: &char| c.is_ascii_alphanumeric() || " ()-".contains(*c);
     let text: String = text.chars().filter(kept).collect();
+    let text = text.replace('(', " (").replace("  (", " (");
     text.trim().to_ascii_uppercase()
+}
+
+/// The game's words for how hard a rock is.
+const VERDICTS: [&str; 5] = ["EASY", "MEDIUM", "HARD", "EXTREME", "IMPOSSIBLE"];
+
+/// The one of them that was read, where a letter or two may be wrong. Another
+/// word stays as it is.
+fn known(word: String) -> String {
+    let is = |v: &&str| {
+        let wrong = v.chars().zip(word.chars()).filter(|(a, b)| a != b).count();
+        v.len() == word.len() && wrong <= (v.len() / 4).max(1)
+    };
+    VERDICTS.into_iter().find(is).map_or(word, str::to_string)
 }
 
 #[cfg(test)]
@@ -647,6 +662,26 @@ mod tests {
         assert!(!is("INSTABILITY", "INST"));
         assert_eq!(hits(["MASS:", "OES:", "INST:"]), 3);
         assert_eq!(hits(["LOCK", "TARG", "AUTO"]), 0);
+    }
+
+    #[test]
+    fn a_word_is_put_right() {
+        assert_eq!(tidy(" Gold(Ore) "), "GOLD (ORE)");
+        assert_eq!(tidy("GOLD (ORE)|"), "GOLD (ORE)");
+        assert_eq!(tidy("(ORE)"), "(ORE)");
+        for (read, is) in [
+            ("IMPOSSIBLE", "IMPOSSIBLE"),
+            ("IMPDSSIBLE", "IMPOSSIBLE"),
+            ("1MPDSSIBLE", "IMPOSSIBLE"),
+            ("EA5Y", "EASY"),
+            ("HARD", "HARD"),
+            // Too little is right, or it is a word not known here.
+            ("1MPDSS1BLE", "1MPDSS1BLE"),
+            ("TRICKY", "TRICKY"),
+            ("", ""),
+        ] {
+            assert_eq!(known(read.to_string()), is, "{read}");
+        }
     }
 
     #[test]
