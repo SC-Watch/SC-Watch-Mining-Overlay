@@ -6,4 +6,5 @@
 LICENSE            -text
 *.bin              binary
 *.png              binary
+*.onnx             binary
 *.ico              binary

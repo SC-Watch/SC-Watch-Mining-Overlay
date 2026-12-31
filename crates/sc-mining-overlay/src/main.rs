@@ -2,7 +2,8 @@
 //! scanner's signal box in the HUD, follows it as the head turns, reads its
 //! number, and draws what the rock is just under it ("Quantainium 2x"),
 //! tilted as the HUD is, in a click-through window over the game. Nothing
-//! else runs: no name reading, no lookups, no page.
+//! else runs: no name reading, no lookups, no page. Only while SC Watch MFD
+//! asks does it also read the HUD's RESULTS panel for it (rock.rs).
 //!
 //! The mining reader is IRIS 2.4's (github.com/Niteb1rd/IRIS, GPL-3.0): its
 //! two networks (finder-MS1, which finds the signal's map pin and where its
@@ -11,6 +12,7 @@
 //! it by the tests in crates/scw-vision.
 
 mod gamefov;
+mod rock;
 mod run;
 mod settings;
 mod share;
@@ -21,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use gamefov::GameFov;
+use rock::RockWatch;
 use run::{ConsoleView, MiningRun, MiningView, window_view};
 use scw_capture::{HdrCapture, Source};
 use scw_input::{Binding, InputState};
@@ -261,7 +264,9 @@ fn run(args: &[String]) -> i32 {
     };
     let mut m = MiningRun::new(view, &models, data.join("mining.txt"));
     m.hold_ms = s.hold * 1000.0;
-    m.set_share(share::Share::usual());
+    let share = share::Share::usual();
+    let mut rock = RockWatch::new(share.as_ref().map(share::Share::ask));
+    m.set_share(share);
     m.set_cpu(s.cpu);
     m.set_boundary(MiningBoundary {
         top_px: s.boundary_top,
@@ -317,6 +322,7 @@ fn run(args: &[String]) -> i32 {
             && b.pressed(st)
         {
             m.toggle();
+            rock.forget();
             println!("  mining {}", m.status());
         }
         let t = now();
@@ -324,6 +330,19 @@ fn run(args: &[String]) -> i32 {
             println!("  {msg}");
         }
         m.tracker.game_fov_degrees = fov.degrees.unwrap_or(f64::NAN);
+        if m.active {
+            if let Some(msg) = rock.poll(t) {
+                println!("  {msg}");
+            }
+            m.rock = rock.asked().then(|| rock.rock().cloned());
+            if let Some((w, h)) = m.size
+                && let Some(r) = rock.wanted(t, w, h)
+                && let Some(part) =
+                    checked(src.grab_region(r.x as usize, r.y as usize, r.w as usize, r.h as usize))
+            {
+                rock.feed(part, r, h);
+            }
+        }
         if m.due(t) {
             if let Some(msg) = m.reload_table(t) {
                 println!("  {msg}");

@@ -16,8 +16,9 @@ code, made as small as it can be:
   times a second and reads it 20 times, high 60 and 30, ultra 90 and 40),
   and nothing else. On a 2.3 GHz cloud core at 1920x1080: a search 6.5 ms, a
   tracked look 1.3 ms, a look and a read 11 ms - about 5% of one core while
-  it looks, about a quarter of one while it follows a signal at normal. A
-  7.5 MB program, most of it IRIS's reading network.
+  it looks, about a quarter of one while it follows a signal at normal. Of
+  the program's 25 MB, 13 are the text models that only run while SC Watch
+  MFD asks for the rock.
 - **IRIS's reader, exactly.** IRIS 2.4's two networks (finder-MS1, which
   finds the signal's map pin and where its number ends, and reader-MN1,
   which reads the number), its search and tracking, its label's value,
@@ -53,6 +54,15 @@ the number, the time and this program's name, and goes when the overlay is
 paused; nothing is sent anywhere. Any other program may read it: see
 [`share.rs`](crates/sc-mining-overlay/src/share.rs).
 
+**Can I break it?** While SC Watch MFD 0.9.0 or later runs and you sit in a
+mining ship, the overlay also reads the mining HUD's RESULTS panel and puts
+the rock's name, mass, resistance, instability and the game's own verdict in
+that file, so the MFD works out by itself whether your laser breaks it. The
+MFD asks for it with a file of its own beside it (`ask.json`). Without the
+MFD none of this runs, and its models aren't even loaded: the overlay is the
+light label it always was. So far it knows the Golem's panel; other ships
+may have theirs elsewhere or drawn differently.
+
 **From 0.2:** IRIS 2.4 reads the signal differently - from the map pin in
 front of its number, not the box's corners - and sets how often it reads by
 its CPU usage, so `rate` is gone: `cpu = normal`, `high` or `ultra` takes
@@ -87,7 +97,8 @@ crates/scw-vision          the image type, the OpenCV functions the reader needs
 crates/scw-capture         the screen: Windows Desktop Duplication (8-bit or HDR), Linux portal or X11
 crates/scw-overlay         the label drawn, and the click-through window (Windows, Wayland, X11)
 crates/scw-input           the pause key: keys, joystick buttons, combinations
-models/                    IRIS 2.4's mining networks and table of rocks, built in
+crates/scw-ocr             the mining HUD's RESULTS panel (panel.rs), read with PP-OCRv3
+models/                    IRIS 2.4's mining networks and table of rocks, and PP-OCRv3's, built in
 packaging/                 the download's script and README
 ```
 
@@ -96,8 +107,9 @@ packaging/                 the download's script and README
 where IRIS 2.4's mining reader was ported), kept file for file, so a fix made
 there can be carried here by diffing the two. Left out: the name readers
 (`iris`, `names`, `pipeline`, and of `pixel` all but the network code the
-mining networks share), IRIS 2.2's digit reader, the saved-frame source, and
-the tests that need sc-watch's own fixtures. One deliberate difference, worth
+mining networks share), IRIS 2.2's digit reader, the saved-frame source, of
+`scw-ocr` the chat and legacy readers, and the tests that need sc-watch's own
+fixtures. One deliberate difference, worth
 carrying back: `scw-capture/src/x11.rs` grabs only the part asked for
 (`grab_region`); the port grabs the whole window and cuts the part out, 15 MB
 a read.

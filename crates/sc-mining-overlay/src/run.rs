@@ -13,6 +13,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use scw_ocr::panel::Rock;
 use scw_vision::mining::table::{EMBEDDED_TEXT, MiningTable};
 use scw_vision::signal::tracker::MiningEvent;
 use scw_vision::signal::warp::{self, LabelSnap, LabelSprite};
@@ -21,7 +22,7 @@ use scw_vision::signal::{
 };
 use scw_vision::{Image, Rect};
 
-use crate::share::Share;
+use crate::share::{Scan, Share};
 
 /// A table file larger than this is not read (IRIS's limit).
 const TABLE_MAX_BYTES: u64 = 1024 * 1024;
@@ -291,6 +292,9 @@ pub struct MiningRun {
     masks: [Option<Rect>; 2],
     /// Where other programs read the number (SC Watch MFD).
     share: Option<Share>,
+    /// What they are told of the rock itself, when they ask for it: None
+    /// while nobody does.
+    pub rock: Option<Option<Rock>>,
 }
 
 impl MiningRun {
@@ -319,6 +323,7 @@ impl MiningRun {
             hold_ms: 10_000.0,
             masks: [None, None],
             share: None,
+            rock: None,
         }
     }
 
@@ -344,7 +349,11 @@ impl MiningRun {
     /// is not in the table takes a few more reads).
     fn tell(&mut self) {
         if let Some(s) = &mut self.share {
-            s.tell(self.tracker.locked().and_then(|l| l.value));
+            s.tell(&Scan {
+                signal: self.tracker.locked().and_then(|l| l.value),
+                asked: self.rock.is_some(),
+                rock: self.rock.clone().flatten(),
+            });
         }
     }
 

@@ -2,8 +2,8 @@ IRIS 2.4's mining overlay on its own. Scan a rock in Star Citizen and a label ju
 
 ## Download
 
-- **Windows:** `sc-mining-overlay-v0.3.1-windows-x86_64.zip`
-- **Linux:** `sc-mining-overlay-v0.3.1-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
+- **Windows:** `sc-mining-overlay-v0.4.0-windows-x86_64.zip`
+- **Linux:** `sc-mining-overlay-v0.4.0-linux-x86_64.tar.gz` (Bazzite and other immutable systems included; glibc 2.39 or newer, as on Ubuntu 24.04 and Fedora 40 on)
 
 Unpack it anywhere and run `sc-mining-overlay` - nothing to install. Run the game in a window or borderless, not exclusive fullscreen. A console window says what it is doing; close it, or press Ctrl+C in it, to stop.
 
@@ -19,7 +19,16 @@ The first start writes `data/settings.txt` beside the program, each setting expl
 
 ## Light
 
-It looks for the signal in a 440x200 part of the middle of the screen eight times a second, and once it has one follows it 40 times a second and reads its number 20 times (at `cpu = normal`), and nothing else: about 5% of one core while it looks, about a quarter of one while it follows a signal.
+It looks for the signal in a 440x200 part of the middle of the screen eight times a second, and once it has one follows it 40 times a second and reads its number 20 times (at `cpu = normal`), and nothing else unless SC Watch MFD asks for the rock: about 5% of one core while it looks, about a quarter of one while it follows a signal.
+
+## New in 0.4.0: "Can I break it" fills itself in
+
+With [SC Watch MFD](https://github.com/SC-Watch/sc-watch-mfd) 0.9.0 or later running, the overlay also reads the mining HUD's RESULTS panel - the rock's name, mass, resistance and instability, and the game's own word for how hard it is - and the MFD's MINING page works out by itself whether your laser breaks the rock. Nothing to type and nothing to set.
+
+- **Only while the MFD asks.** The MFD asks while it runs and you sit in a mining ship. Otherwise the overlay does what it always did: the rock's name under the signal, and nothing else. Even the text models stay unloaded.
+- **So far it knows the Golem's panel.** Other mining ships may draw theirs differently. If yours isn't read, a full-size screenshot of the panel helps.
+- **The download is bigger** by the text models it reads the panel with (PaddleOCR's PP-OCRv3, the ones SC Watch reads chat with).
+- What it reads goes into the same small file on your computer as the scan number. Nothing is sent anywhere, and it still only looks at the screen, never at the game's process.
 
 ## New in 0.3.1: it tells SC Watch MFD what it reads
 
@@ -35,4 +44,4 @@ IRIS 2.4 reads the signal from the map pin in front of its number, with two new 
 
 ## Credits
 
-The mining reader - IRIS 2.4's two networks, its tracking and its label - and the table of rocks are [IRIS](https://github.com/Niteb1rd/IRIS)'s, by Niteb1rd (GPL-3.0), ported to Rust in [sc-watch](https://github.com/SC-Watch/sc-watch-tool). sc-mining-overlay is GPL-3.0 too; `licenses/` in the download lists everything it is built from.
+The mining reader - IRIS 2.4's two networks, its tracking and its label - and the table of rocks are [IRIS](https://github.com/Niteb1rd/IRIS)'s, by Niteb1rd (GPL-3.0), ported to Rust in [sc-watch](https://github.com/SC-Watch/sc-watch-tool). The RESULTS panel is read with [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv3 (Apache-2.0). sc-mining-overlay is GPL-3.0 too; `licenses/` in the download lists everything it is built from.

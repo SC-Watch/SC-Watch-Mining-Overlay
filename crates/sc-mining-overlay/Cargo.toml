@@ -15,5 +15,6 @@ path = "src/main.rs"
 [dependencies]
 scw-capture = { path = "../scw-capture" }
 scw-input = { path = "../scw-input" }
+scw-ocr = { path = "../scw-ocr" }
 scw-overlay = { path = "../scw-overlay" }
 scw-vision = { path = "../scw-vision" }
