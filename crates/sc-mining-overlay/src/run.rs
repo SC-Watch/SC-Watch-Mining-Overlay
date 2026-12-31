@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use scw_ocr::panel::Rock;
-use scw_vision::mining::table::{EMBEDDED_TEXT, MiningTable};
+use scw_vision::mining::table::{EMBEDDED_TEXT, IRIS_TEXT, MiningTable};
 use scw_vision::signal::tracker::MiningEvent;
 use scw_vision::signal::warp::{self, LabelSnap, LabelSprite};
 use scw_vision::signal::{
@@ -298,10 +298,14 @@ pub struct MiningRun {
 }
 
 impl MiningRun {
-    /// With IRIS's table, written to `table_path` first when there is no
-    /// file there to edit.
+    /// With the table built in, written to `table_path` first when there is
+    /// no file there to edit, or the one of 0.3 that nobody edited.
     pub fn new(view: Box<dyn MiningView>, models: &MiningModels, table_path: PathBuf) -> Self {
-        if !table_path.exists() {
+        let untouched = || {
+            std::fs::read_to_string(&table_path)
+                .is_ok_and(|text| text.replace("\r\n", "\n") == IRIS_TEXT)
+        };
+        if !table_path.exists() || untouched() {
             if let Some(dir) = table_path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
@@ -624,6 +628,29 @@ mod tests {
             run.reload_table(3.0).as_deref(),
             Some("no mining.txt - using the table built in")
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_older_table_is_replaced_unless_someone_edited_it() {
+        let d = dir("older");
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("mining.txt");
+        let models = models().unwrap();
+        let start = |text: &str| {
+            std::fs::write(&path, text).unwrap();
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            let mut run = MiningRun::new(Box::new(Seen(seen)), &models, path.clone());
+            let said = run.reload_table(0.0).unwrap();
+            (std::fs::read_to_string(&path).unwrap(), said)
+        };
+        let (text, said) = start(IRIS_TEXT);
+        assert_eq!(text, EMBEDDED_TEXT);
+        assert_eq!(said, "using mining.txt (43 resources)");
+        let edited = format!("{IRIS_TEXT}1,234/Mine/1\n");
+        let (text, said) = start(&edited);
+        assert_eq!(text, edited);
+        assert!(said.contains("older than the table built in"), "{said}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -65,9 +65,13 @@ SETTINGS
 
 THE ROCKS
 
-  data/mining.txt is IRIS's table of signals: base signal, name, and how
-  many rocks make each total. Edit it and the overlay reads it again within
-  a second. Delete it to get the built-in table back.
+  data/mining.txt is IRIS's table of signals, and the rocks of Nyx I: base
+  signal, name, and how many rocks make each total. Edit it and the overlay
+  reads it again within a second. Delete it to get the built-in table back.
+
+  The rocks of Nyx I show about half the usual signal, so two of them can
+  show what one shows elsewhere: "Copper 1x / 2x" is one copper rock, or
+  two on Nyx I.
 
 ON ANOTHER SCREEN
 

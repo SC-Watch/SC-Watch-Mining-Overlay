@@ -1,16 +1,23 @@
 //! `MiningTable`: which signal is which rock. One line per resource, `base
 //! signal/name/most multiples`; a signal of base x N (N up to the most)
 //! reads "name Nx", and a value several resources share reads all of them,
-//! joined by " / ". The table IRIS ships is models/iris-mining.txt.
+//! joined by " / ". The table IRIS ships is models/iris-mining.txt; the
+//! rocks of Nyx I, which it doesn't have yet, are models/nyx-mining.txt.
 
 use std::collections::HashMap;
 
 use super::parse_digits;
 
-/// The table built in (IRIS's App/Assets/mining.txt, verbatim).
-pub const EMBEDDED_TEXT: &str = include_str!("../../../../models/iris-mining.txt");
+/// IRIS's table (its App/Assets/mining.txt, verbatim).
+pub const IRIS_TEXT: &str = include_str!("../../../../models/iris-mining.txt");
 
-/// The comment line that names the table's version.
+/// The table built in: IRIS's, and the rocks of Nyx I.
+pub const EMBEDDED_TEXT: &str = concat!(
+    include_str!("../../../../models/iris-mining.txt"),
+    include_str!("../../../../models/nyx-mining.txt")
+);
+
+/// The comment line that names the table's version. The last one counts.
 pub const VERSION_PREFIX: &str = "# IRIS mining data ";
 
 /// Shown for a signal above the table that is a whole thousand.
@@ -41,21 +48,26 @@ pub struct MiningTable {
 
 impl MiningTable {
     fn new(resources: Vec<MiningResource>, errors: Vec<String>, version: Option<String>) -> Self {
-        let mut lists: HashMap<i32, Vec<String>> = HashMap::new();
+        let mut lists: HashMap<i32, Vec<(&str, String)>> = HashMap::new();
         for r in &resources {
             for n in 1..=r.max_multiple {
                 let value = r.base as i64 * n as i64;
                 if value > i32::MAX as i64 {
                     break;
                 }
-                lists
-                    .entry(value as i32)
-                    .or_default()
-                    .push(format!("{} {n}x", r.name));
+                let list = lists.entry(value as i32).or_default();
+                // One here can show what two of the same show on Nyx I.
+                match list.iter_mut().find(|(name, _)| *name == r.name) {
+                    Some((_, label)) => label.push_str(&format!(" / {n}x")),
+                    None => list.push((&r.name, format!("{} {n}x", r.name))),
+                }
             }
         }
-        let labels: HashMap<i32, String> =
-            lists.into_iter().map(|(k, v)| (k, v.join(" / "))).collect();
+        let joined = |list: Vec<(&str, String)>| {
+            let labels: Vec<String> = list.into_iter().map(|(_, label)| label).collect();
+            labels.join(" / ")
+        };
+        let labels: HashMap<i32, String> = lists.into_iter().map(|(k, v)| (k, joined(v))).collect();
         let max_signal = labels.keys().copied().max().unwrap_or(0);
         let min_signal = labels.keys().copied().min().unwrap_or(0);
         Self {
@@ -83,7 +95,7 @@ impl MiningTable {
         for (i, raw) in text.split('\n').enumerate() {
             let line = raw.trim();
             if let Some(v) = line.strip_prefix(VERSION_PREFIX) {
-                version.get_or_insert_with(|| v.trim().to_string());
+                version = Some(v.trim().to_string());
             }
             if line.is_empty() || line.starts_with('#') {
                 continue;
@@ -161,5 +173,32 @@ impl MiningTable {
         } else {
             Some(ORE_MULTIPLE_LABEL)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rocks_of_nyx_are_named_too() {
+        let table = MiningTable::embedded();
+        assert_eq!(table.errors, Vec::<String>::new());
+        assert_eq!((table.resources.len(), table.min_signal), (43, 1600));
+        assert_eq!(table.lookup(1782), Some("Gold 1x"));
+        assert_eq!(table.lookup(5346), Some("Gold 3x"));
+        // As it always was.
+        assert_eq!(table.lookup(3170), Some("Quantainium 1x"));
+        assert_eq!(table.lookup(12_810), Some("Iron 3x"));
+        // Two there, or one anywhere else.
+        assert_eq!(table.lookup(4240), Some("Copper 1x / 2x"));
+        assert_eq!(table.lookup(10_710), Some("Borase 3x / Aluminium 5x"));
+        assert_eq!(table.lookup(1783), None);
+    }
+
+    #[test]
+    fn iris_own_table_is_an_older_one() {
+        assert!(MiningTable::is_outdated(Some(IRIS_TEXT)));
+        assert!(!MiningTable::is_outdated(Some(EMBEDDED_TEXT)));
     }
 }

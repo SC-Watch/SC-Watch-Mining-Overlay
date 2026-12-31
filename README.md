@@ -25,7 +25,7 @@ code, made as small as it can be:
   colours and placement - led on by the signal's speed, frozen when the
   number is lost for a moment, warped into the HUD's perspective at the
   game's field of view (read from the game's `attributes.xml`) - and the
-  table of rocks are IRIS's
+  table of rocks (but for those of Nyx I) are IRIS's
   ([github.com/Niteb1rd/IRIS](https://github.com/Niteb1rd/IRIS), GPL-3.0),
   ported from its C# and held to IRIS's own answers.
 - **Windows and Linux.** Windows: Desktop Duplication, with Windows HDR

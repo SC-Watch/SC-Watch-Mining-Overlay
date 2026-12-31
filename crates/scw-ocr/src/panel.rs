@@ -557,8 +557,8 @@ fn tidy(text: &str) -> String {
     text.trim().to_ascii_uppercase()
 }
 
-/// The game's words for how hard a rock is.
-const VERDICTS: [&str; 5] = ["EASY", "MEDIUM", "HARD", "EXTREME", "IMPOSSIBLE"];
+/// The game's words for how hard a rock is, from its own texts.
+const VERDICTS: [&str; 5] = ["EASY", "MEDIUM", "HARD", "CHALLENGING", "IMPOSSIBLE"];
 
 /// The one of them that was read, where a letter or two may be wrong. Another
 /// word stays as it is.
@@ -674,6 +674,7 @@ mod tests {
             ("IMPDSSIBLE", "IMPOSSIBLE"),
             ("1MPDSSIBLE", "IMPOSSIBLE"),
             ("EA5Y", "EASY"),
+            ("CHALLENG1NG", "CHALLENGING"),
             ("HARD", "HARD"),
             // Too little is right, or it is a word not known here.
             ("1MPDSS1BLE", "1MPDSS1BLE"),

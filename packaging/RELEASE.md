@@ -15,7 +15,7 @@ Or let [SC All-In-One](https://github.com/SC-Watch/SC-All-In-One-Tool) do it: tu
 
 ## Settings
 
-The first start writes `data/settings.txt` beside the program, each setting explained: a pause key (`f8`, `rctrl+f8`, or a joystick button like `joy0.b12`), how long a label stays after the game drops its number, the label's size, how hard it works once it has a signal (IRIS's CPU usage: `cpu = normal`, `high` or `ultra`), IRIS's tracking boundary, the game's field of view (read from the game's settings file by default), the monitor, and HDR. `data/mining.txt` is IRIS's table of rocks; edits are read again within a second. `sc-mining-overlay --help` lists the command-line options.
+The first start writes `data/settings.txt` beside the program, each setting explained: a pause key (`f8`, `rctrl+f8`, or a joystick button like `joy0.b12`), how long a label stays after the game drops its number, the label's size, how hard it works once it has a signal (IRIS's CPU usage: `cpu = normal`, `high` or `ultra`), IRIS's tracking boundary, the game's field of view (read from the game's settings file by default), the monitor, and HDR. `data/mining.txt` is the table of rocks, IRIS's and those of Nyx I; edits are read again within a second. `sc-mining-overlay --help` lists the command-line options.
 
 ## Light
 
@@ -29,6 +29,13 @@ With [SC Watch MFD](https://github.com/SC-Watch/sc-watch-mfd) 0.9.0 or later run
 - **So far it knows the Golem's panel.** Other mining ships may draw theirs differently. If yours isn't read, a full-size screenshot of the panel helps.
 - **The download is bigger** by the text models it reads the panel with (PaddleOCR's PP-OCRv3, the ones SC Watch reads chat with).
 - What it reads goes into the same small file on your computer as the scan number. Nothing is sent anywhere, and it still only looks at the screen, never at the game's process.
+
+## New in 0.4.0: the rocks of Nyx I
+
+The rocks on Nyx I, new in Star Citizen 5.0, show about half the usual signal: gold is 1,782 there and 3,585 anywhere else. The overlay had no name for them. Now it does, for all 14.
+
+- Two rocks on Nyx I can show what one shows elsewhere. The label then says both: **Copper 1x / 2x** is one copper rock, or two on Nyx I.
+- `data/mining.txt` gets the new rocks by itself, unless you edited it. Then the overlay says so in its console: delete the file to get the new table.
 
 ## New in 0.3.1: it tells SC Watch MFD what it reads
 
